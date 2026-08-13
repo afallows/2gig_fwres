@@ -1,0 +1,11 @@
+# FWres — OPTIONAL dependencies (installable list for the install script).
+#
+# None of these are required: FWres and all its features run on stock
+# Python 3 + Tkinter with none installed (each has a stdlib/ctypes fallback).
+# Installing them just makes some features nicer/faster. See requirements.txt
+# for what each one does and its fallback.
+
+pillow        # nicer image resampling / export in Firmware, Screens, Hex views
+numpy         # fast audio envelopes + fast resample in the Audio tab
+sounddevice   # cross-platform audio playback with stop/seek
+pyserial      # serial IO for the Diagnostics tab and Controller mode

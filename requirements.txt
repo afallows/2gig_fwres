@@ -1,0 +1,21 @@
+# FWres — external (pip) dependencies
+#
+# The GUI and all decoders are pure Python standard library (Tkinter + stdlib).
+# Every dependency below is OPTIONAL: each has a working stdlib/ctypes fallback,
+# so `python -m fwres.app` and all features run with NONE of these installed.
+# They only make specific features nicer/faster.
+#
+# ---- All OPTIONAL (nothing is required) ----
+#
+# pillow        # OPTIONAL — Firmware/Screens/Hex image handling: nicer resampling
+#               #   & extra export formats. Fallback: stdlib pixel path. (fwres/deps.py)
+# numpy         # OPTIONAL — Audio tab: fast waveform envelopes and the fast
+#               #   resample backend in encode_audio. Fallback: identical stdlib
+#               #   path (bit-exact). (fwres/deps.py, fwres/encode_audio.py)
+# sounddevice   # OPTIONAL — Audio tab: cross-platform playback with stop/seek.
+#               #   Fallback: winsound on Windows / temp WAV. (fwres/deps.py)
+# pyserial      # OPTIONAL — Diagnostics tab (RFLASHD) & Controller mode: serial
+#               #   port enumeration/IO. Fallback: Win32 ctypes + SERIALCOMM
+#               #   registry, so it works on stock Windows Python. (fwres/panellink.py)
+#
+# There are NO required third-party packages.
