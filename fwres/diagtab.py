@@ -76,6 +76,13 @@ class DiagnosticsTab:
         # it is changing
         self._panel_data = b""
         self._user_blob = b""
+        #: the installer-code bytes exactly as last read, so a write can check
+        #: the format already on the panel before overwriting it
+        self._inst_blob = b""
+        #: ADDR_CODE_LEN_FLAG as last read; None until the panel has been read
+        self._code_len_flag = None
+        #: 4 or 6; None when unread or when codes must not be written
+        self._code_len = None
 
         self.frame = ttk.Frame(nb, padding=6)
         nb.add(self.frame, text="Diagnostics")
@@ -134,6 +141,24 @@ class DiagnosticsTab:
         self._build_users(right)
         pane.add(right, weight=4)
 
+    def _digits_only(self):
+        """Entry validation: ASCII digits only, up to the panel's code length.
+
+        Codes are stored as ASCII digits and the firmware accepts nothing else
+        (see `panellink.decode_digits`), so a code field refuses anything that
+        is not 0-9 as it is typed rather than letting it reach the write and
+        fail there. Returns the pair that goes in `validatecommand=`.
+        """
+        def ok(proposed: str) -> bool:
+            return (len(proposed) <= self._shown_code_len()
+                    and all("0" <= c <= "9" for c in proposed))
+
+        return (self.root.register(ok), "%P")
+
+    def _shown_code_len(self) -> int:
+        """Length to display codes at; 4 until a panel is known to use 6."""
+        return self._code_len or pl.CODE_LEN_4
+
     def _build_codes(self, parent) -> None:
         # -- identity -------------------------------------------------------
         info = ttk.LabelFrame(parent, text="Panel", padding=(8, 6))
@@ -147,8 +172,7 @@ class DiagnosticsTab:
 
         # -- installer code -------------------------------------------------
         ic = ttk.LabelFrame(parent, text=f"Installer code  "
-                                         f"(0x{pl.ADDR_INSTALLER_CODE:06X}, "
-                                         f"{pl.LEN_INSTALLER_CODE} bytes)",
+                                         f"(0x{pl.ADDR_INSTALLER_CODE:06X})",
                             padding=(8, 6))
         ic.pack(side="top", fill="x", pady=(8, 0))
         self.inst_raw = ttk.Label(ic, text="raw: -", font=self.mono)
@@ -157,8 +181,14 @@ class DiagnosticsTab:
         self.inst_dec.grid(row=1, column=0, columnspan=3, sticky="w")
         ttk.Label(ic, text="New:").grid(row=2, column=0, sticky="w", pady=(6, 0))
         self.inst_var = tk.StringVar()
-        ttk.Entry(ic, textvariable=self.inst_var, width=12,
-                  font=self.mono).grid(row=2, column=1, sticky="w", pady=(6, 0))
+        ttk.Entry(ic, textvariable=self.inst_var, width=12, font=self.mono,
+                  validate="key",
+                  validatecommand=self._digits_only()
+                  ).grid(row=2, column=1, sticky="w", pady=(6, 0))
+        self.code_len_note = ttk.Label(ic, anchor="w", justify="left")
+        self.code_len_note.grid(row=3, column=0, columnspan=3, sticky="w",
+                                pady=(4, 0))
+        self._show_code_len()
         self.inst_btn = ttk.Button(ic, text="Change installer code",
                                    command=self.change_installer)
         self.inst_btn.grid(row=2, column=2, sticky="w", padx=(6, 0), pady=(6, 0))
@@ -314,31 +344,35 @@ class DiagnosticsTab:
 
     def _build_users(self, parent) -> None:
         uf = ttk.LabelFrame(parent, text=f"User codes  "
-                                         f"(0x{pl.ADDR_USER_CODES:06X}, "
-                                         f"{pl.LEN_USER_CODES} bytes)",
+                                         f"(user_info 0x{pl.ADDR_USER_INFO:06X}, "
+                                         f"{pl.USER_SLOTS} x "
+                                         f"{pl.USER_REC_SIZE} bytes)",
                             padding=(8, 6))
         uf.pack(side="top", fill="both", expand=True)
 
         top = ttk.Frame(uf)
         top.pack(side="top", fill="x")
-        ttk.Label(top, text="Bytes per slot:").pack(side="left")
-        self.stride_var = tk.StringVar(value="4")
-        stride = ttk.Combobox(top, textvariable=self.stride_var, width=4,
-                              state="readonly", values=["2", "4", "6", "8", "16"])
-        stride.pack(side="left", padx=(4, 8))
-        stride.bind("<<ComboboxSelected>>", lambda _e: self._refill_users())
-        self.hide_blank = tk.BooleanVar(value=True)
-        ttk.Checkbutton(top, text="Hide empty slots", variable=self.hide_blank,
+        # The stride is no longer a guess: the firmware addresses these records
+        # as base + index*16 (`lsl #4`) in every build, so there is nothing to
+        # choose. `hide_blank` now means "only slots that hold a user".
+        self.hide_blank = tk.BooleanVar(value=False)
+        ttk.Checkbutton(top, text="Show only slots in use",
+                        variable=self.hide_blank,
                         command=self._refill_users).pack(side="left")
+        self.user_count = ttk.Label(top, text="")
+        self.user_count.pack(side="left", padx=(12, 0))
 
         body = ttk.Frame(uf)
         body.pack(side="top", fill="both", expand=True, pady=(6, 0))
         self.user_tree = ttk.Treeview(
-            body, columns=("addr", "raw", "digits"), show="headings",
-            selectmode="browse")
-        for col, txt, w, anc in (("addr", "Address", 90, "center"),
-                                 ("raw", "Raw bytes", 190, "w"),
-                                 ("digits", "Digits", 90, "w")):
+            body, columns=("slot", "code", "en", "addr", "raw", "what"),
+            show="headings", selectmode="browse")
+        for col, txt, w, anc in (("slot", "User", 50, "center"),
+                                 ("code", "Code", 70, "center"),
+                                 ("en", "Enabled", 70, "center"),
+                                 ("addr", "Address", 85, "center"),
+                                 ("raw", "Raw record", 330, "w"),
+                                 ("what", "State", 150, "w")):
             self.user_tree.heading(col, text=txt)
             self.user_tree.column(col, width=w, anchor=anc,
                                   stretch=(col == "raw"))
@@ -352,17 +386,35 @@ class DiagnosticsTab:
 
         edit = ttk.Frame(uf)
         edit.pack(side="top", fill="x", pady=(6, 0))
-        ttk.Label(edit, text="Selected slot ->").pack(side="left")
+        self.user_sel = ttk.Label(edit, text="Select a user slot above",
+                                  width=26)
+        self.user_sel.pack(side="left")
+        ttk.Label(edit, text="Code:").pack(side="left", padx=(6, 0))
         self.user_var = tk.StringVar()
-        ttk.Entry(edit, textvariable=self.user_var, width=14,
-                  font=self.mono).pack(side="left", padx=(4, 6))
-        self.user_btn = ttk.Button(edit, text="Change this user code",
+        ttk.Entry(edit, textvariable=self.user_var, width=8, font=self.mono,
+                  validate="key",
+                  validatecommand=self._digits_only()
+                  ).pack(side="left", padx=(4, 6))
+        self.user_enabled = tk.BooleanVar(value=True)
+        ttk.Checkbutton(edit, text="Enabled",
+                        variable=self.user_enabled).pack(side="left", padx=(0, 8))
+        self.user_btn = ttk.Button(edit, text="Write this user slot",
                                    command=self.change_user)
         self.user_btn.pack(side="left")
+        self.user_clear_btn = ttk.Button(edit, text="Disable slot",
+                                         command=self.disable_user)
+        self.user_clear_btn.pack(side="left", padx=(6, 0))
         hint = ttk.Label(uf, anchor="w", justify="left", foreground="#7a5c00",
-                         text="Digits are a best-effort reading (one digit per "
-                              "byte); the raw column is authoritative. Adjust "
-                              "the stride if the slots do not line up.")
+                         text=f"{pl.USER_SLOTS} slots of {pl.USER_REC_SIZE} "
+                              f"bytes from 0x{pl.ADDR_USER_INFO:06X}: the code "
+                              f"is 4 or 6 ASCII digits at +0x08 and "
+                              f"+0x00 is the in-use flag (the firmware prints "
+                              f"'NOT USED' when it is zero). Pick any free slot "
+                              f"to add a user. The bytes after the code "
+                              f"are left unchanged. "
+                              f"Slot {pl.USER_SLOT_SPECIAL} is probably the "
+                              f"duress user: the firmware gives it its own "
+                              f"default code.")
         hint.pack(side="top", fill="x", pady=(6, 0))
         _autowrap(hint)
 
@@ -482,8 +534,12 @@ class DiagnosticsTab:
         if not on:
             self._set_progress(0.0)
 
-    def _run(self, name: str, fn) -> None:
-        """Run `fn(link)` on a worker thread, guarding against overlap."""
+    def _run(self, name: str, fn, then=None) -> None:
+        """Run `fn(link)` on a worker thread, guarding against overlap.
+
+        If `fn` returns True, `then` runs on the UI thread once the tab is no
+        longer busy, so it can start another panel operation.
+        """
         if self._busy:
             messagebox.showinfo("Busy", "Another panel operation is still running.")
             return
@@ -495,8 +551,10 @@ class DiagnosticsTab:
         self._log(f"--- {name} ---")
 
         def worker():
+            follow_up = None
             try:
-                fn(self.link)
+                if fn(self.link) is True:
+                    follow_up = then
             except pl.PanelError as exc:
                 self._log(f"! {exc}")
                 self._ui(messagebox.showerror, name, str(exc))
@@ -506,6 +564,8 @@ class DiagnosticsTab:
                          f"{type(exc).__name__}: {exc}")
             finally:
                 self._ui(self._busy_set, False)
+                if follow_up is not None:
+                    self._ui(follow_up)
 
         threading.Thread(target=worker, daemon=True, name="panellink").start()
 
@@ -630,8 +690,19 @@ class DiagnosticsTab:
                       f"0x{int.from_bytes(home, 'little'):08X}")
 
             self._check_cancel()
-            inst = link.read_memory(pl.ADDR_INSTALLER_CODE, pl.LEN_INSTALLER_CODE)
-            self._log(f"installer code raw {inst.hex(' ').upper()}")
+            self._code_len, self._code_len_flag = link.read_code_length()
+            if self._code_len:
+                self._log(f"code length: {self._code_len} digits")
+            else:
+                self._log(f"! code length not established (flag "
+                          f"0x{self._code_len_flag:02X}): code writes are "
+                          f"disabled")
+            self._ui(self._show_code_len)
+            inst = link.read_memory(pl.ADDR_INSTALLER_CODE,
+                                    self._shown_code_len())
+            self._inst_blob = inst
+            self._log(f"installer code raw {inst.hex(' ').upper()} "
+                      f"({pl.digit_format(inst)})")
             self._ui(self._show_installer, inst)
 
             self._check_cancel()
@@ -649,26 +720,57 @@ class DiagnosticsTab:
             self._ui(self._show_sensor_baud, sbaud)
 
             self._check_cancel()
-            self._log(f"reading {pl.LEN_USER_CODES} bytes of user codes...")
+            self._log(f"reading {pl.LEN_USER_INFO} bytes of user records "
+                      f"from 0x{pl.ADDR_USER_INFO:06X}...")
 
             def prog(done, total):
                 self._ui(self._set_progress, done / total,
                          f"Reading user codes {done}/{total}")
 
-            users = link.read_memory(pl.ADDR_USER_CODES, pl.LEN_USER_CODES,
+            users = link.read_memory(pl.ADDR_USER_INFO, pl.LEN_USER_INFO,
                                      progress=prog)
             self._user_blob = users
+            _recs = pl.decode_user_records(users, self._shown_code_len())
+            self._log(f"user records: {sum(1 for r in _recs if r['used'])} of "
+                      f"{len(_recs)} slots in use "
+                      f"({', '.join(str(r['slot']) for r in _recs if r['used']) or 'none'})")
             self._ui(self._refill_users)
             self._log("read complete")
             self._ui(self._set_progress, 0.0, "Read complete.")
 
         self._run("Read panel info and codes", job)
 
+    #: How a stored code's format reads in the UI, and whether it is writable.
+    _FMT_NOTE = {
+        pl.DIGIT_FMT_ASCII: ("ASCII - the format the firmware expects", ""),
+        pl.DIGIT_FMT_RAW: ("RAW DIGIT BYTES - the panel cannot match this code; "
+                           "re-enter it to repair", "#b00000"),
+        pl.DIGIT_FMT_BLANK: ("erased / not set", "#7a5c00"),
+        pl.DIGIT_FMT_UNKNOWN: ("UNRECOGNISED - not a stored code; refusing to "
+                               "overwrite it", "#b00000"),
+    }
+
+    def _show_code_len(self) -> None:
+        if self._code_len:
+            text = (f"This panel uses {self._code_len}-digit codes. Type the "
+                    f"code as you would enter it on the keypad.")
+            colour = "#555555"
+        elif self._code_len_flag is None:
+            text = "Read the panel to find out whether it uses 4 or 6 digits."
+            colour = "#555555"
+        else:
+            text = "Code length not established - code writes are disabled."
+            colour = "#b00000"
+        self.code_len_note.configure(text=text, foreground=colour)
+
     def _show_installer(self, raw: bytes) -> None:
         self.inst_raw.configure(text=f"raw: {raw.hex(' ').upper()}")
         digits = pl.decode_digits(raw)
+        fmt = pl.digit_format(raw)
+        note, colour = self._FMT_NOTE[fmt]
         self.inst_dec.configure(
-            text=f"digits: {digits or '(erased / not set)'}")
+            text=f"digits: {digits or '(erased / not set)'}   [{note}]",
+            foreground=colour or "")
 
     def _show_customer(self, code: int) -> None:
         self.cust_cur.configure(text=f"current: {pl.describe_customer(code)}")
@@ -684,31 +786,70 @@ class DiagnosticsTab:
         self.user_tree.delete(*self.user_tree.get_children())
         if not self._user_blob:
             return
-        try:
-            stride = int(self.stride_var.get())
-        except ValueError:
-            stride = 4
-        hide = self.hide_blank.get()
-        shown = 0
-        for slot in pl.decode_user_codes(self._user_blob, stride):
-            if hide and slot["blank"]:
+        only_used = self.hide_blank.get()
+        recs = pl.decode_user_records(self._user_blob, self._shown_code_len())
+        in_use = sum(1 for r in recs if r["used"])
+        for r in recs:
+            if only_used and not r["used"]:
                 continue
+            if r["inconsistent"]:
+                state = (f"in use, but not {self._shown_code_len()} digits"
+                         if r["used"] else "holds a code but is NOT enabled")
+                tag = "odd"
+            elif r["used"]:
+                state, tag = "in use", "used"
+            elif r["blank"]:
+                state, tag = "free (erased)", "free"
+            else:
+                state, tag = "free", "free"
             self.user_tree.insert(
-                "", "end", iid=str(slot["addr"]),
-                values=(f"0x{slot['addr']:06X}",
-                        slot["raw"].hex(" ").upper(),
-                        slot["digits"] or "-"))
-            shown += 1
-        if shown == 0 and hide:
-            self.user_tree.insert("", "end", values=("-", "all slots are erased "
-                                                     "(0xFF)", "-"))
+                "", "end", iid=str(r["addr"]),
+                values=(r["slot"], r["code"] or "-",
+                        "yes" if r["used"] else "no",
+                        f"0x{r['addr']:06X}",
+                        r["raw"].hex(" ").upper(), state),
+                tags=(tag,))
+        self.user_tree.tag_configure("free", foreground="#808080")
+        self.user_tree.tag_configure("odd", foreground="#b00000")
+        self.user_count.configure(
+            text=f"{in_use} of {len(recs)} slots in use")
+        if only_used and in_use == 0:
+            self.user_tree.insert("", "end", values=(
+                "-", "-", "-", "-", "no slot is marked in use", ""))
 
     def _on_user_select(self, _event=None) -> None:
         sel = self.user_tree.selection()
         if not sel:
             return
-        vals = self.user_tree.item(sel[0], "values")
-        self.user_var.set(vals[2] if vals and vals[2] != "-" else "")
+        rec = self._selected_user()
+        if rec is None:
+            self.user_sel.configure(text="Select a user slot above")
+            self.user_var.set("")
+            return
+        self.user_sel.configure(
+            text=f"User {rec['slot']} @ 0x{rec['addr']:06X}"
+                 + ("" if rec["used"] else "  (free slot)"))
+        # Only prefill from a slot that really holds a code. StringVar.set()
+        # bypasses the entry's digits-only validation, which only sees typing,
+        # so anything else would put non-digits in the field.
+        code = rec["code"] if rec["code_fmt"] == pl.DIGIT_FMT_ASCII else ""
+        self.user_var.set(code if code.isascii() and code.isdigit() else "")
+        self.user_enabled.set(True if not rec["used"] else rec["used"])
+
+    def _selected_user(self):
+        """The decoded record for the selected row, or None."""
+        sel = self.user_tree.selection()
+        if not sel or not self._user_blob:
+            return None
+        try:
+            addr = int(sel[0])
+        except ValueError:
+            return None
+        for rec in pl.decode_user_records(self._user_blob,
+                                          self._shown_code_len()):
+            if rec["addr"] == addr:
+                return rec
+        return None
 
     # ---------------------------------------------------------------- writes
     def _confirm_write(self, what: str, detail: str) -> str:
@@ -731,8 +872,20 @@ class DiagnosticsTab:
             self._log("cancelled: no backup location chosen")
         return path
 
-    def _apply_edits(self, what: str, edits: dict, backup: str) -> None:
-        def job(link: pl.PanelLink):
+    def _apply_edits(self, what: str, edits: dict, backup: str,
+                     code_len: int | None = None) -> None:
+        """Write `edits`. `code_len` is the length any code in them assumes."""
+        def job(link: pl.PanelLink) -> bool:
+            # The panel may have been swapped, reflashed or switched between 4
+            # and 6 digits since it was read, so check again before the erase.
+            if code_len is not None:
+                now, flag = link.read_code_length()
+                if now != code_len:
+                    raise pl.PanelError(
+                        f"the panel is no longer using {code_len}-digit codes "
+                        f"(length flag 0x{flag:02X}). Nothing was written - "
+                        f"read the panel again first.")
+
             def prog(msg, frac):
                 self._ui(self._set_progress, frac, f"{what}: {msg}")
                 self._log(f"  {msg}")
@@ -742,30 +895,97 @@ class DiagnosticsTab:
                 self._log("value already matched - nothing written")
                 self._ui(messagebox.showinfo, what,
                          "The panel already holds that value. Nothing was written.")
-                return
+                return False
+            before, after = result.get("crc_before"), result.get("crc_after")
+            if before is not None and after is not None and before != after:
+                crc_note = (f"config_info CRC 0x{before:04X} -> 0x{after:04X}, "
+                            f"recomputed and written.\n\n")
+                self._log(f"  config_info CRC 0x{before:04X} -> 0x{after:04X}")
+            elif before is not None:
+                crc_note = f"config_info CRC 0x{before:04X} unchanged.\n\n"
+            else:
+                crc_note = ""
             self._log(f"{what}: written and verified")
             self._ui(self._set_progress, 0.0, f"{what}: written and verified.")
             self._ui(messagebox.showinfo, what,
                      f"{what} written and verified against a read-back.\n\n"
+                     f"{crc_note}"
                      f"Backup of the previous sector:\n{backup}")
-            self._ui(self.read_everything)
+            return True
 
-        self._run(what, job)
+        self._run(what, job, then=self.read_everything)
+
+    def _refuse_code_length(self, what: str) -> bool:
+        """True unless the panel is known to use 4- or 6-digit codes."""
+        if self._code_len:
+            return False
+        if self._code_len_flag is None:
+            messagebox.showwarning(what, "Read the panel first, so the code "
+                                         "length in use can be checked.")
+        elif self._code_len_flag == 1:
+            messagebox.showerror(
+                what,
+                f"The panel's settings ask for 6-digit codes, but its firmware "
+                f"is not a version known to support them (GC2E 1.24). This can "
+                f"happen after going back to factory GC2 firmware.\n\n"
+                f"A code of the wrong length could lock you out, so nothing "
+                f"was written.")
+        else:
+            messagebox.showerror(
+                what,
+                f"The code-length byte at 0x{pl.ADDR_CODE_LEN_FLAG:06X} is "
+                f"0x{self._code_len_flag:02X}, which is neither 4-digit (00) "
+                f"nor 6-digit (01) mode. Nothing was written.")
+        return True
+
+    def _refuse_unrecognised(self, what: str, current: bytes) -> bool:
+        """True if `current` is not something we are willing to overwrite.
+
+        An unrecognised field is not a code in any format this tool knows, so
+        the safe assumption is that the address is wrong or the read was bad --
+        not that it is fine to erase. The config sector holds the rest of the
+        panel's programming, so a mistaken write here is expensive.
+        """
+        if pl.digit_format(current) != pl.DIGIT_FMT_UNKNOWN:
+            return False
+        messagebox.showerror(
+            what,
+            f"The bytes currently stored are {current.hex(' ').upper()}, which "
+            f"is neither ASCII digits nor an erased field.\n\n"
+            f"Refusing to overwrite a field that is not recognised - read the "
+            f"panel again, and check the address if it stays like this.")
+        self._log(f"refused to write {what}: current bytes "
+                  f"{current.hex(' ').upper()} are unrecognised")
+        return True
 
     def change_installer(self) -> None:
+        if self._refuse_code_length("Installer code"):
+            return
         text = self.inst_var.get().strip()
         try:
-            blob = pl.encode_digits(text, pl.LEN_INSTALLER_CODE)
+            blob = pl.encode_digits(text, self._code_len)
         except ValueError as exc:
             messagebox.showwarning("Installer code", str(exc))
             return
+        if self._inst_blob and self._refuse_unrecognised("Installer code",
+                                                         self._inst_blob):
+            return
+        was = pl.digit_format(self._inst_blob) if self._inst_blob else None
+        repair = ("\n\nThe code currently stored is in the old raw-digit form, "
+                  "which the panel cannot match. Writing it as ASCII repairs "
+                  "that." if was == pl.DIGIT_FMT_RAW else "")
         backup = self._confirm_write(
             "the installer code",
             f"Set the installer code to {text} "
-            f"(bytes {blob.hex(' ').upper()}) at 0x{pl.ADDR_INSTALLER_CODE:06X}.")
+            f"(bytes {blob.hex(' ').upper()}, ASCII) at "
+            f"0x{pl.ADDR_INSTALLER_CODE:06X}.\n\n"
+            f"The config_info CRC at 0x{pl.ADDR_CONFIG_CRC:06X} is recomputed "
+            f"and written in the same pass; without it the panel would default "
+            f"its whole configuration on the next boot." + repair)
         if backup:
             self._apply_edits("Change installer code",
-                              {pl.ADDR_INSTALLER_CODE: blob}, backup)
+                              {pl.ADDR_INSTALLER_CODE: blob}, backup,
+                              code_len=len(blob))
 
     def change_customer(self) -> None:
         choice = self.cust_var.get()
@@ -803,31 +1023,68 @@ class DiagnosticsTab:
                               {pl.ADDR_SENSOR_UART_BAUD: blob}, backup)
 
     def change_user(self) -> None:
-        sel = self.user_tree.selection()
-        if not sel:
-            messagebox.showwarning("User code", "Select a slot in the table first.")
+        if self._refuse_code_length("User code"):
             return
-        try:
-            addr = int(sel[0])
-        except ValueError:
-            messagebox.showwarning("User code", "Select a real slot row.")
+        rec = self._selected_user()
+        if rec is None:
+            messagebox.showwarning("User code",
+                                   "Select a user slot in the table first.")
             return
-        try:
-            stride = int(self.stride_var.get())
-        except ValueError:
-            stride = 4
+        code_len = self._code_len
         text = self.user_var.get().strip()
+        enabled = bool(self.user_enabled.get())
         try:
-            blob = pl.encode_digits(text, stride)
+            blob = pl.encode_user_record(rec["raw"], text, enabled, code_len)
         except ValueError as exc:
             messagebox.showwarning("User code", str(exc))
             return
+        if rec["code_fmt"] == pl.DIGIT_FMT_UNKNOWN and rec["used"] \
+                and self._refuse_unrecognised("User code", rec["code_raw"]):
+            return
+        what = "add a user" if not rec["used"] else "change a user code"
+        attrs = rec["attrs"].hex(" ").upper()
         backup = self._confirm_write(
-            "a user code",
-            f"Set the user code at 0x{addr:06X} to {text} "
-            f"(bytes {blob.hex(' ').upper()}).")
+            what,
+            f"User {rec['slot']} at 0x{rec['addr']:06X}:\n\n"
+            f"  code    {text}  (ASCII "
+            f"{blob[pl.USER_CODE_OFF:pl.USER_CODE_OFF + code_len].hex(' ').upper()})"
+            f" at +0x{pl.USER_CODE_OFF:02X}\n"
+            f"  enabled {'yes' if enabled else 'no'}  "
+            f"(flag 0x{blob[pl.USER_FLAG_OFF]:02X} at +0x00)\n"
+            f"  other   {attrs} after the code, carried across unchanged\n\n"
+            f"The whole {pl.USER_REC_SIZE}-byte record is written, and the "
+            f"config_info CRC at 0x{pl.ADDR_CONFIG_CRC:06X} is recomputed in "
+            f"the same pass.\n\n"
+            + (f"WARNING: slot {pl.USER_SLOT_SPECIAL} is probably the duress "
+               f"user. Entering its code may send a silent alarm."
+               if rec["slot"] == pl.USER_SLOT_SPECIAL else ""))
         if backup:
-            self._apply_edits("Change user code", {addr: blob}, backup)
+            self._apply_edits(f"Write user {rec['slot']}",
+                              {rec["addr"]: blob}, backup, code_len=code_len)
+
+    def disable_user(self) -> None:
+        """Clear a slot's in-use flag, leaving the rest of the record alone."""
+        rec = self._selected_user()
+        if rec is None:
+            messagebox.showwarning("User code",
+                                   "Select a user slot in the table first.")
+            return
+        if not rec["used"]:
+            messagebox.showinfo("User code",
+                                f"User {rec['slot']} is already not in use.")
+            return
+        blob = bytearray(rec["raw"])
+        blob[pl.USER_FLAG_OFF] = 0x00
+        backup = self._confirm_write(
+            "disable a user",
+            f"Clear the in-use flag for user {rec['slot']} at "
+            f"0x{rec['addr']:06X} (+0x00 -> 0x00).\n\n"
+            f"The firmware reports a slot with a zero flag as NOT USED. The "
+            f"code bytes are left in place, so re-enabling restores it.\n\n"
+            f"The config_info CRC is recomputed in the same pass.")
+        if backup:
+            self._apply_edits(f"Disable user {rec['slot']}",
+                              {rec["addr"]: bytes(blob)}, backup)
 
     # --------------------------------------------------------------- backups
     def backup(self, start: int, end: int, tag: str) -> None:
