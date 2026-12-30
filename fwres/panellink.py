@@ -111,6 +111,40 @@ def crc16_x25(data: bytes) -> int:
     return crc ^ 0xFFFF
 
 
+def crc16_mcrf4xx(data: bytes) -> int:
+    """CRC-16/MCRF4XX over `data` -- the one the panel's config_info uses.
+
+    Identical to `crc16_x25` except the result is NOT inverted at the end. The
+    two are easy to confuse: use this one for config_info (see ADDR_CONFIG_CRC)
+    and `crc16_x25` for UART frames and firmware-manifest records.
+    """
+    crc = 0xFFFF
+    for b in data:
+        crc ^= b
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0x8408 if (crc & 1) else crc >> 1
+    return crc
+
+
+def config_crc_of_sector(sector: bytes) -> int:
+    """The config_info CRC implied by a 4 KiB sector image based at 0x7F1000.
+
+    `sector` must be the whole CONFIG_SECTOR as `read_config_sector()` returns
+    it. Returns the value that belongs at ADDR_CONFIG_CRC for those contents.
+    """
+    if len(sector) < SECTOR_SIZE:
+        raise ValueError(f"need a whole {SECTOR_SIZE}-byte config sector, "
+                         f"got {len(sector)}")
+    off = CONFIG_CRC_START - CONFIG_SECTOR
+    return crc16_mcrf4xx(sector[off:off + CONFIG_CRC_LEN])
+
+
+def config_crc_stored_in_sector(sector: bytes) -> int:
+    """The CRC currently recorded in a config-sector image."""
+    off = ADDR_CONFIG_CRC - CONFIG_SECTOR
+    return int.from_bytes(sector[off:off + LEN_CONFIG_CRC], "little")
+
+
 def build_frame(payload: bytes) -> bytes:
     """Wrap a payload in the panel's framing. `payload[0]` is the command."""
     if not payload:
@@ -259,11 +293,87 @@ CONFIG_SECTOR   = 0x7F1000
 CONFIG_AREA_START = 0x7F0000
 CONFIG_AREA_END   = FLASH_SIZE
 
-ADDR_INSTALLER_CODE = 0x7F1153   # 4 bytes
+ADDR_INSTALLER_CODE = 0x7F1153   # 4 digits, or 6 in 6-digit mode
 ADDR_PANEL_DATA     = 0x7F1224   # 64 bytes; customer code is byte 5 of it
 ADDR_CUSTOMER_CODE  = 0x7F1229   # 1 byte  (== ADDR_PANEL_DATA + 5)
-ADDR_USER_CODES     = 0x7F1410   # 1024 bytes
+ADDR_USER_CODES     = 0x7F1410   # 1024 bytes -- the CAPTURED READ WINDOW only
 ADDR_HOME_ID        = 0x7F0034   # 4 bytes, u32 LE (Z-Wave home ID / serial)
+
+#: ------------------------------------------------------------------------
+#: user_info -- the real user-code records
+#: ------------------------------------------------------------------------
+#: `ADDR_USER_CODES` above is the address of a captured RFLASHD READ frame and
+#: is kept because that capture pins the framing test. It is NOT where the
+#: records start: it is four bytes early, so a 0x400 read from it also truncates
+#: the last record. Decode from ADDR_USER_INFO instead.
+#:
+#: Authority (GC2E V1.24): eight literal-pool references to 0x007F1414 and none
+#: at all to 0x007F1410. The access at 0x1C9EC8 computes the record address as
+#:     mov r2, r4 ; lsl r2, r2, #4 ; ldr ip, =0x007F1414 ; add r2, r2, ip
+#: so records are 16 bytes (`lsl #4`), and `add r3, r2, #8` is the code, printed
+#: with "%2d  %4s  %02X %02X %02X %02X" (0x1E8730) -- a 4-character string plus
+#: four attribute bytes. The enumeration at 0x1C9F24 is `cmp r4, #0x40`, so
+#: there are 64 slots: 64 * 16 == 0x400, exactly filling the block and ending at
+#: the config CRC. The factory-default user 1 is `01 00 00 00 ... 31 31 31 31`,
+#: which puts its code at 0x7F141C == 0x7F1414+8.
+ADDR_USER_INFO      = 0x7F1414
+USER_REC_SIZE       = 16
+USER_SLOTS          = 64
+LEN_USER_INFO       = USER_REC_SIZE * USER_SLOTS      # 0x400
+USER_FLAG_OFF       = 0x00   # 1 = in use / enabled; 0 = free slot
+USER_CODE_OFF       = 0x08   # 4 or 6 ASCII digits, see code_length()
+USER_SLOT_SPECIAL   = 8      # db_set_defaults gives this slot its own code
+
+#: Code length. GC2E firmware has a 6-digit mode; GC2 1.19.x is 4-digit only.
+#: GC2E keeps the mode in the byte at config_info+0x37D: 0 is 4 digits, 1 is 6.
+#:
+#: Authority (GC2E V1.24): get_pin_length (0x0EE4F8) returns 6 or 4 from that
+#: byte, and the installer check at 0x0F43A8 copies that many bytes from
+#: 0x7F1153. The mode change at 0x02F620 shows the layout: going to 6 digits it
+#: appends "11" at code+4 in the installer field and in every user record that
+#: is in use, and going back to 4 it zeroes code+4 and code+5. So digits 5 and 6
+#: directly follow digit 4 in both places.
+CODE_LEN_4          = 4
+CODE_LEN_6          = 6
+ADDR_CODE_LEN_FLAG  = 0x7F1391
+
+#: 1.19.x never reads that byte, so it can be left at 1 on a panel that went
+#: from GC2E back to factory firmware, and six digits there would lock the
+#: installer out. The flag is therefore only believed when the firmware has the
+#: `ldrb r0, [r8, #0x37d]` of get_pin_length at this address. It is there in
+#: GC2E V1.24 and builds derived from it, and in neither 1.19.3.1 nor 1.19.4.
+ADDR_PIN_LEN_CODE   = 0x0EE500
+PIN_LEN_CODE        = bytes.fromhex("7D03D8E5")
+
+#: The rest of the user record after the code (+0x0C in 4-digit mode, +0x0E in
+#: 6-digit mode) is printed by the firmware's user listing. Its meaning has not
+#: been traced, so it is carried across unchanged.
+
+#: ------------------------------------------------------------------------
+#: config_info integrity CRC
+#: ------------------------------------------------------------------------
+#: The firmware validates config_info at init and *defaults the whole
+#: structure* if the CRC does not match -- the console prints
+#: "CRC mismatch  0x%04X  !=  0x%04X" (string 0x089560) and the panel comes up
+#: with factory config. Any edit inside the protected span therefore MUST be
+#: followed by a recomputed CRC in the same sector write.
+#:
+#: Authority: the validator in GC2E V1.24 at 0x02CCA8 computes the span
+#: arithmetically rather than from a constant --
+#:     ldr r1, =0x007F1814 ; ldr r2, =0x007F1000 ; sub r1, r1, r2  -> 0x814
+#:     ldr r0, =0x007F1000 ; bl <crc>                              -> crc(start, len)
+#: and compares the result against the u16 at 0x7F1814 (0x02CDA4..0x02CDB0).
+#: So the span starts at the 0x14-byte HEADER (0x7F1000), not at the
+#: config_info data (0x7F1014), and runs up to but excluding the CRC itself.
+#:
+#: The algorithm is CRC-16 poly 0x8408 reflected, init 0xFFFF, xorout 0x0000
+#: (MCRF4XX) -- NOT the CRC-16/X-25 used for the UART framing and the firmware
+#: manifest, which differs only in the final xor. Confirmed against real
+#: panel dumps.
+ADDR_CONFIG_CRC     = 0x7F1814   # 2 bytes, u16 LE
+LEN_CONFIG_CRC      = 2
+CONFIG_CRC_START    = 0x7F1000   # the header, NOT the 0x7F1014 data base
+CONFIG_CRC_LEN      = ADDR_CONFIG_CRC - CONFIG_CRC_START   # 0x814
 
 #: Sensor-UART default/fallback baud, a 4-byte u32 LE inside config_info
 #: (config base 0x7F1014 + offset 0x260). The firmware validates it (func
@@ -274,7 +384,6 @@ ADDR_SENSOR_UART_BAUD = 0x7F1274   # 4 bytes, u32 LE
 LEN_SENSOR_UART_BAUD  = 4
 SENSOR_UART_BAUDS     = (9600, 19200, 38400, 57600, 115200, 230400, 460800)
 
-LEN_INSTALLER_CODE  = 4
 LEN_PANEL_DATA      = 64
 LEN_USER_CODES      = 0x400
 
@@ -932,6 +1041,13 @@ class PanelLink:
                 progress(done, length)
         return bytes(out)
 
+    def read_code_length(self) -> tuple:
+        """(code length or None, flag byte) for the connected panel."""
+        flag = self.read_memory(ADDR_CODE_LEN_FLAG, 1)[0]
+        marker = self.read_memory(ADDR_PIN_LEN_CODE, len(PIN_LEN_CODE)) \
+            if flag else b""
+        return code_length(flag, marker), flag
+
     def write_memory(self, addr: int, data: bytes, compress: bool = False,
                      progress=None) -> None:
         """Write `data` at `addr` in 4 KiB blocks.
@@ -1054,7 +1170,8 @@ class PanelLink:
         return self.read_memory(CONFIG_SECTOR, SECTOR_SIZE)
 
     def write_config(self, edits: dict, backup_path: str = None,
-                     progress=None, verify: bool = True) -> dict:
+                     progress=None, verify: bool = True,
+                     fix_crc: bool = True) -> dict:
         """Apply {absolute_address: bytes} inside the config sector, safely.
 
         Read the whole sector, save it, apply the edits in memory, erase the
@@ -1063,6 +1180,16 @@ class PanelLink:
 
         A failure between erase and write leaves the sector blank, which is why
         `backup_path` is written (and flushed to disk) first.
+
+        With `fix_crc` (the default) the config_info CRC at ADDR_CONFIG_CRC is
+        recomputed from the edited contents and written in the same pass. Every
+        address this method can reach is inside the protected span, so skipping
+        that would leave the panel to default its whole configuration on the
+        next boot. Pass `fix_crc=False` only to reproduce the old behaviour in a
+        test; it is not a safe option against real hardware.
+
+        The returned dict carries `crc_before` / `crc_after` so a caller can
+        report the repair. They are equal when the CRC already matched.
         """
         for addr, blob in edits.items():
             if addr < CONFIG_SECTOR or addr + len(blob) > CONFIG_SECTOR + SECTOR_SIZE:
@@ -1088,11 +1215,45 @@ class PanelLink:
         for addr, blob in edits.items():
             off = addr - CONFIG_SECTOR
             updated[off:off + len(blob)] = blob
+
+        # -- config_info CRC --------------------------------------------------
+        # Every field this method can reach -- installer code, user codes,
+        # customer code, sensor baud -- lies inside the CRC-protected span
+        # 0x7F1000..0x7F1814. Leaving the CRC stale makes the firmware default
+        # the whole of config_info on the next boot, which is exactly how the
+        # programming codes get lost. The CRC lives in this same sector, so it
+        # is repaired as part of the one read-modify-write rather than needing a
+        # second erase.
+        crc_before = config_crc_stored_in_sector(original)
+        crc_after = crc_before
+        span_lo = CONFIG_CRC_START - CONFIG_SECTOR
+        if fix_crc:
+            # Judge "erased" from what was read off the panel, not from the
+            # edited buffer: writing one code into an erased sector would
+            # otherwise clear the 0xFF and make the sector look populated.
+            if all(b == 0xFF for b in original[span_lo:span_lo + CONFIG_CRC_LEN]):
+                # A blank config_info is a different problem (the firmware
+                # prints "Config Info Sector is erased!" and defaults). Stamping
+                # a valid CRC over it would only hide that, and would make the
+                # firmware trust a structure that is otherwise all 0xFF.
+                self._log("WARNING: config_info is erased (all 0xFF) - leaving "
+                          "the CRC alone; the firmware will default it")
+            else:
+                crc_after = config_crc_of_sector(updated)
+                if crc_after != crc_before:
+                    off = ADDR_CONFIG_CRC - CONFIG_SECTOR
+                    updated[off:off + LEN_CONFIG_CRC] = crc_after.to_bytes(
+                        LEN_CONFIG_CRC, "little")
+                    self._log(
+                        f"config_info CRC 0x{crc_before:04X} -> 0x{crc_after:04X} "
+                        f"(recomputed over 0x{CONFIG_CRC_START:06X}"
+                        f"+0x{CONFIG_CRC_LEN:X})")
         updated = bytes(updated)
 
         if updated == original:
             step("no change needed", 1.0)
-            return {"changed": False, "original": original, "written": original}
+            return {"changed": False, "original": original, "written": original,
+                    "crc_before": crc_before, "crc_after": crc_after}
 
         step("erasing config sector", 0.25)
         self.erase(CONFIG_SECTOR, CONFIG_SECTOR + SECTOR_SIZE)
@@ -1100,7 +1261,8 @@ class PanelLink:
         step("writing config sector", 0.45)
         self.write_memory(CONFIG_SECTOR, updated)
 
-        result = {"changed": True, "original": original, "written": updated}
+        result = {"changed": True, "original": original, "written": updated,
+                  "crc_before": crc_before, "crc_after": crc_after}
         if verify:
             step("verifying", 0.85)
             back = self.read_config_sector()
@@ -1124,7 +1286,8 @@ class PanelLink:
         return self.read_memory(region.start, region.length, progress=progress)
 
     def write_region(self, region, data: bytes, backup_path: str = None,
-                     progress=None, verify: bool = True) -> dict:
+                     progress=None, verify: bool = True,
+                     fix_crc: bool = True) -> dict:
         """Restore a saved panel-data region, sector by sector.
 
         This is `write_config()` generalised from one sector to a whole region,
@@ -1194,13 +1357,51 @@ class PanelLink:
         updated = bytearray(original)
         off = region.start - span_start
         updated[off:off + region.length] = data
+
+        # 2b. config_info CRC. A saved region can stop short of the CRC field --
+        #     the user-codes block ends at 0x7F1810, four bytes before it -- so
+        #     restoring one would otherwise leave a stale CRC and make the
+        #     firmware default config_info. The erase span is sector-aligned, so
+        #     whenever the region touches the protected span the CRC field is in
+        #     this buffer too and can be repaired in the same pass.
+        crc_before = crc_after = None
+        touches = (region.start < ADDR_CONFIG_CRC + LEN_CONFIG_CRC
+                   and region.start + region.length > CONFIG_CRC_START)
+        covers = (span_start <= CONFIG_CRC_START
+                  and span_end >= ADDR_CONFIG_CRC + LEN_CONFIG_CRC)
+        if fix_crc and touches:
+            if not covers:
+                raise PanelError(
+                    f"{region.label} overlaps the CRC-protected config_info span "
+                    f"0x{CONFIG_CRC_START:06X}-0x{ADDR_CONFIG_CRC:06X} but its "
+                    f"erase span 0x{span_start:06X}-0x{span_end:06X} does not "
+                    f"contain the CRC at 0x{ADDR_CONFIG_CRC:06X} - refusing to "
+                    f"write, because the result would not boot with this config")
+            lo = CONFIG_CRC_START - span_start
+            fld = ADDR_CONFIG_CRC - span_start
+            crc_before = int.from_bytes(
+                original[fld:fld + LEN_CONFIG_CRC], "little")
+            if all(b == 0xFF for b in original[lo:lo + CONFIG_CRC_LEN]):
+                # as in write_config(): judged from the panel's own bytes
+                crc_after = crc_before
+                self._log("WARNING: config_info is erased (all 0xFF) - leaving "
+                          "the CRC alone; the firmware will default it")
+            else:
+                crc_after = crc16_mcrf4xx(bytes(updated[lo:lo + CONFIG_CRC_LEN]))
+                if crc_after != crc_before:
+                    updated[fld:fld + LEN_CONFIG_CRC] = crc_after.to_bytes(
+                        LEN_CONFIG_CRC, "little")
+                    self._log(f"config_info CRC 0x{crc_before:04X} -> "
+                              f"0x{crc_after:04X} (recomputed)")
+
         updated = bytes(updated)
         if updated == original:
             step("panel already holds these bytes - nothing written", 1.0)
             return {"changed": False, "region": region, "sectors_written": 0,
                     "sectors_skipped": span // SECTOR_SIZE,
                     "bytes": 0, "span": (span_start, span_end),
-                    "original": original, "written": original}
+                    "original": original, "written": original,
+                    "crc_before": crc_before, "crc_after": crc_after}
 
         # 3. sector-by-sector erase + write, reusing erase()/write_memory().
         t0 = time.time()
@@ -1224,7 +1425,8 @@ class PanelLink:
                   "sectors_written": len(todo), "sectors_skipped": skipped,
                   "bytes": written, "span": (span_start, span_end),
                   "seconds": time.time() - t0,
-                  "original": original, "written": updated}
+                  "original": original, "written": updated,
+                  "crc_before": crc_before, "crc_after": crc_after}
 
         # 4. verify by reading it all back, exactly as write_config() does.
         if verify:
@@ -1378,14 +1580,27 @@ class PanelLink:
 # ------------------------------------------------------------------- decoding
 
 def decode_digits(blob: bytes) -> str:
-    """Best-effort reading of a stored code as decimal digits.
+    """Read a stored code as decimal digits.
 
-    The panel stores one digit per byte in the cases we can corroborate, and
-    0xFF means "erased / not set". This is an interpretation, not a proven
-    format -- the golden 8 MiB dump has its whole config area erased, so there
-    was no ground truth to check against. Callers must show the raw bytes too;
-    a byte that is not a plain 0-9 digit is rendered as `.` rather than
-    silently dropped.
+    **The panel stores codes as ASCII digits ('1561' -> 31 35 36 31).** That is
+    now proven, not inferred:
+
+    * Real panel dumps hold ASCII digits at 0x7F1153 and in the user records.
+    * GC2E 1.24 (0x0F43AC) memcpy's the field into a 9-byte buffer, NUL-
+      terminates it, then converts ASCII to an integer: bounds-checks each byte
+      against 0x30..0x39 and does `sub r4, fp, #0x30`. A raw digit byte fails
+      the bounds and contributes zero.
+    * GC2 1.19.3.1 (0x0D78D0) renders the entered code to ASCII
+      (`add fp, fp, #0x30`) and byte-compares it against 0x7F1153 directly.
+
+    So a raw one-digit-per-byte value is NOT a format the firmware accepts;
+    writing one makes the code unmatchable. 0xFF means "erased / not set".
+
+    This reader stays tolerant -- it still renders raw 0-9 bytes as digits --
+    because an older fwres build could have written them and the operator needs
+    to see what is actually there. Use `digit_format()` to find out which form a
+    blob is in, and show the raw bytes alongside: a byte that is neither a plain
+    digit nor an ASCII digit is rendered as `.` rather than silently dropped.
     """
     if not blob or all(b == 0xFF for b in blob):
         return ""
@@ -1400,12 +1615,66 @@ def decode_digits(blob: bytes) -> str:
     return "".join(out)
 
 
+#: What `digit_format()` can report about a stored code field.
+DIGIT_FMT_ASCII   = "ascii"    # 0x30..0x39 -- the format the firmware requires
+DIGIT_FMT_RAW     = "raw"      # 0x00..0x09 -- what fwres used to write; invalid
+DIGIT_FMT_BLANK   = "blank"    # all 0xFF   -- erased / never set
+DIGIT_FMT_UNKNOWN = "unknown"  # anything else -- do not touch
+
+
+def digit_format(blob: bytes) -> str:
+    """Classify a stored code field, so a write never guesses.
+
+    Note the one genuine ambiguity: an all-zero field satisfies both the raw
+    digit range and "cleared", so it is reported as DIGIT_FMT_RAW. That is the
+    conservative answer -- it makes the caller stop and look rather than
+    overwrite a field it has not understood.
+    """
+    if not blob:
+        return DIGIT_FMT_UNKNOWN
+    if all(b == 0xFF for b in blob):
+        return DIGIT_FMT_BLANK
+    if all(0x30 <= b <= 0x39 for b in blob):
+        return DIGIT_FMT_ASCII
+    if all(0x00 <= b <= 0x09 for b in blob):
+        return DIGIT_FMT_RAW
+    return DIGIT_FMT_UNKNOWN
+
+
+def code_length(flag: int, pin_len_code: bytes = b""):
+    """The panel's code length: 4, 6, or None if it cannot be trusted.
+
+    `flag` is the byte at ADDR_CODE_LEN_FLAG and `pin_len_code` the bytes at
+    ADDR_PIN_LEN_CODE, which are only needed when the flag is not 0. None means
+    codes must not be written: the flag is a value the firmware never sets, or
+    it asks for 6 digits on firmware not known to support them.
+    """
+    if flag == 0:
+        return CODE_LEN_4
+    if flag == 1 and pin_len_code == PIN_LEN_CODE:
+        return CODE_LEN_6
+    return None
+
+
 def encode_digits(text: str, length: int) -> bytes:
-    """Inverse of `decode_digits` for the one-digit-per-byte form."""
-    digits = [c for c in text.strip() if c.isdigit()]
-    if len(digits) != length:
-        raise ValueError(f"need exactly {length} digits, got {len(digits)}")
-    return bytes(int(c) for c in digits)
+    """Encode a code for storage, in the ASCII form the firmware requires.
+
+    `"1561"` -> `b"1561"` (31 35 36 31), never `bytes([1, 5, 6, 1])`. See
+    `decode_digits` for why raw digit bytes are not a valid panel format.
+
+    Input is strict: exactly `length` ASCII digits, with surrounding whitespace
+    allowed and nothing else. Non-digits are refused rather than silently
+    stripped, so a typo cannot quietly shorten the code it writes.
+    """
+    stripped = text.strip()
+    bad = sorted({c for c in stripped if not ("0" <= c <= "9")})
+    if bad:
+        raise ValueError(
+            "a code may contain digits 0-9 only, not "
+            + ", ".join(repr(c) for c in bad))
+    if len(stripped) != length:
+        raise ValueError(f"need exactly {length} digits, got {len(stripped)}")
+    return stripped.encode("ascii")
 
 
 def decode_sensor_baud(blob: bytes):
@@ -1517,10 +1786,88 @@ def decode_user_codes(blob: bytes, stride: int = 4) -> list:
     slots = []
     for i in range(0, len(blob) - stride + 1, stride):
         raw = blob[i:i + stride]
+        fmt = digit_format(raw)
         slots.append({"index": i // stride, "addr": ADDR_USER_CODES + i,
-                      "raw": raw, "digits": decode_digits(raw),
-                      "blank": all(b == 0xFF for b in raw)})
+                      "raw": raw, "digits": decode_digits(raw), "fmt": fmt,
+                      # Only an ASCII slot is a code. The block has record
+                      # structure around the codes -- 0x7F1410 reads
+                      # `00 00 00 00 | 01 00 00 00 | 00 00 00 00 | 31 31 31 31`
+                      # -- and decode_digits() renders raw 0x00..0x09 as digits,
+                      # so without this the flag and padding bytes show up as
+                      # plausible codes ("0000", "1000").
+                      "is_code": fmt == DIGIT_FMT_ASCII,
+                      "blank": all(b == 0xFF for b in raw),
+                      "empty": all(b == 0xFF for b in raw) or not any(raw)})
     return slots
+
+
+def decode_user_records(blob: bytes, code_len: int = CODE_LEN_4) -> list:
+    """Split the user_info block into its 64 fixed 16-byte records.
+
+    `blob` is LEN_USER_INFO bytes read from ADDR_USER_INFO. Unlike
+    `decode_user_codes` (a raw window at an adjustable stride) this follows the
+    layout the firmware actually uses, so an empty slot is reported as an empty
+    slot rather than as padding that happens to decode to "0000".
+    `code_len` is the panel's code length, from `code_length()`.
+
+    Each entry carries `used` (the +0x00 flag), `code`, `code_fmt`, `attrs` and
+    `empty`. A slot is assignable when it is `empty`; `inconsistent` flags the
+    two states that should not occur -- a slot marked in use whose code is not
+    ASCII digits, and a slot holding a code but not marked in use.
+    """
+    out = []
+    for i in range(USER_SLOTS):
+        off = i * USER_REC_SIZE
+        raw = blob[off:off + USER_REC_SIZE]
+        if len(raw) < USER_REC_SIZE:
+            break
+        flag = raw[USER_FLAG_OFF]
+        code_raw = raw[USER_CODE_OFF:USER_CODE_OFF + code_len]
+        fmt = digit_format(code_raw)
+        # The firmware's own test is `ldrb; cmp #0; beq -> "NOT USED"`
+        # (1.19.4 at 0x278D08, and the same code in every build), so ANY
+        # non-zero value means in use -- not specifically 1. A record holding
+        # some other non-zero flag must not be reported as a free slot.
+        used = flag != 0x00
+        has_code = fmt == DIGIT_FMT_ASCII
+        blank = all(b == 0xFF for b in raw)
+        out.append({
+            "index": i,
+            "slot": i + 1,                       # the firmware prints 1-based
+            "addr": ADDR_USER_INFO + off,
+            "code_addr": ADDR_USER_INFO + off + USER_CODE_OFF,
+            "raw": raw,
+            "flag": flag,
+            "used": used,
+            "code": decode_digits(code_raw) if has_code else "",
+            "code_raw": code_raw,
+            "code_fmt": fmt,
+            "attrs": raw[USER_CODE_OFF + code_len:],
+            "empty": blank or (not used and not any(code_raw)),
+            "blank": blank,
+            "inconsistent": (used and not has_code) or (has_code and not used),
+        })
+    return out
+
+
+def encode_user_record(current: bytes, code: str, enabled: bool = True,
+                       code_len: int = CODE_LEN_4) -> bytes:
+    """A 16-byte user record with `code` set, preserving everything else.
+
+    Only the code field and the in-use flag are touched; the bytes after
+    the code are carried across from `current` precisely because their meaning is
+    not established (see ADDR_USER_INFO). An erased (0xFF) record is zeroed
+    first, since 0xFF is not a value any populated record is seen to hold.
+    """
+    if len(current) != USER_REC_SIZE:
+        raise ValueError(f"a user record is {USER_REC_SIZE} bytes, "
+                         f"got {len(current)}")
+    rec = bytearray(current)
+    if all(b == 0xFF for b in rec):
+        rec = bytearray(USER_REC_SIZE)
+    rec[USER_CODE_OFF:USER_CODE_OFF + code_len] = encode_digits(code, code_len)
+    rec[USER_FLAG_OFF] = 0x01 if enabled else 0x00
+    return bytes(rec)
 
 
 def hexdump(data: bytes, base: int = 0, width: int = 16) -> str:
@@ -1680,13 +2027,133 @@ def selftest(verbose: bool = True) -> int:
     except Exception as exc:
         failures.append(f"erase() raised {type(exc).__name__} instead of PanelError")
 
-    # digit round-trip
-    if encode_digits("1561", 4) != bytes([1, 5, 6, 1]):
-        failures.append("encode_digits mismatch")
+    # digit round-trip. Codes are stored as ASCII -- "1561" is 31 35 36 31, the
+    # factory-default installer code as the firmware stores it at 0x7F1153.
+    # This assertion used to expect bytes([1, 5, 6, 1]); writing that is what
+    # made a code unmatchable, so the wrong value is checked for explicitly.
+    if encode_digits("1561", 4) != b"1561":
+        failures.append("encode_digits must produce ASCII digits")
+    elif encode_digits("1561", 4) == bytes([1, 5, 6, 1]):
+        failures.append("encode_digits regressed to raw digit bytes")
+    elif decode_digits(b"1561") != "1561":
+        failures.append("decode_digits should read ASCII back as digits")
     elif verbose:
-        print("  ok  encode_digits/decode_digits")
+        print("  ok  encode_digits/decode_digits (ASCII)")
     if decode_digits(b"\xff\xff\xff\xff") != "":
         failures.append("erased code should decode to empty")
+    # non-digit input must be refused outright, not silently stripped
+    for bad_text in ("15a1", "15 1", "156", "15611", "", "-561"):
+        try:
+            encode_digits(bad_text, 4)
+            failures.append(f"encode_digits accepted {bad_text!r}")
+        except ValueError:
+            pass
+    # format classification
+    for blob, want in ((b"1561", DIGIT_FMT_ASCII),
+                       (bytes([1, 5, 6, 1]), DIGIT_FMT_RAW),
+                       (b"\xff\xff\xff\xff", DIGIT_FMT_BLANK),
+                       (bytes([0x31, 0x35, 0x00, 0xAB]), DIGIT_FMT_UNKNOWN),
+                       (b"", DIGIT_FMT_UNKNOWN)):
+        got = digit_format(blob)
+        if got != want:
+            failures.append(f"digit_format({blob!r}) = {got}, want {want}")
+    if not failures and verbose:
+        print("  ok  digit_format / strict digit input")
+
+    # user records: a new user has the same shape as the factory-default one,
+    # bytes fwres does not understand survive, and zero means "not used"
+    default_user = bytes.fromhex("01000000000000003131313100000000")
+    free = bytes(USER_REC_SIZE)
+    recs = decode_user_records(default_user + free * (USER_SLOTS - 1))
+    kept = encode_user_record(bytes(12) + b"\x01\x02\x03\x04", "4321")
+    if (len(recs) != USER_SLOTS or not recs[0]["used"]
+            or recs[0]["code"] != "1111"
+            or any(r["used"] or not r["empty"] for r in recs[1:])
+            or recs[-1]["addr"] + USER_REC_SIZE != ADDR_CONFIG_CRC):
+        failures.append("decode_user_records mismatch")
+    elif encode_user_record(free, "1111") != default_user:
+        failures.append("encode_user_record mismatch")
+    elif kept[12:] != b"\x01\x02\x03\x04" or kept[8:12] != b"4321":
+        failures.append("encode_user_record changed bytes it should keep")
+    elif verbose:
+        print("  ok  user records (64 x 16 bytes at 0x7F1414)")
+
+    # 6-digit mode: the same default user after the panel's own 4 -> 6 change,
+    # which appends "11" straight after the first four digits
+    six_user = bytes.fromhex("01000000000000003131313131310000")
+    kept6 = encode_user_record(bytes(14) + b"\x03\x04", "654321", code_len=6)
+    if decode_user_records(six_user, 6)[0]["code"] != "111111":
+        failures.append("6-digit user record not decoded")
+    elif encode_user_record(default_user, "111111", code_len=6) != six_user:
+        failures.append("6-digit user record mismatch")
+    elif kept6[8:] != b"654321\x03\x04":
+        failures.append("6-digit encode changed bytes it should keep")
+    elif decode_user_records(default_user, 6)[0]["inconsistent"] is not True:
+        failures.append("a 4-digit code in 6-digit mode should be flagged")
+    for flag, marker, want in ((0, b"", 4), (0, PIN_LEN_CODE, 4),
+                               (1, PIN_LEN_CODE, 6), (1, b"", None),
+                               (1, bytes.fromhex("0130DCE5"), None),  # 1.19.4
+                               (2, PIN_LEN_CODE, None),
+                               (0xFF, PIN_LEN_CODE, None)):
+        if code_length(flag, marker) != want:
+            failures.append(f"code_length({flag}, {marker!r}) should be {want}")
+    for text, length in (("1234", 6), ("12345", 6), ("123456", 4)):
+        try:
+            encode_digits(text, length)
+            failures.append(f"{text!r} accepted as a {length}-digit code")
+        except ValueError:
+            pass
+    if not failures and verbose:
+        print("  ok  4- and 6-digit code length")
+
+    # config_info CRC. Published check values for the "123456789" vector pin
+    # both variants and the one-bit difference between them.
+    if crc16_mcrf4xx(b"123456789") != 0x6F91:
+        failures.append("crc16_mcrf4xx check value wrong")
+    elif crc16_x25(b"123456789") != 0x906E:
+        failures.append("crc16_x25 check value wrong")
+    elif crc16_mcrf4xx(b"123456789") != crc16_x25(b"123456789") ^ 0xFFFF:
+        failures.append("the two CRC variants should differ only by the xorout")
+    elif verbose:
+        print("  ok  crc16_mcrf4xx / crc16_x25 check values")
+
+    # the protected span must be derived the way the firmware derives it, and
+    # must actually cover the code fields this tool can write
+    if CONFIG_CRC_LEN != 0x814:
+        failures.append(f"config CRC span is 0x{CONFIG_CRC_LEN:X}, want 0x814")
+    for name, addr, ln in (("installer code", ADDR_INSTALLER_CODE,
+                            CODE_LEN_6),
+                           ("user codes", ADDR_USER_CODES, LEN_USER_CODES),
+                           ("customer code", ADDR_CUSTOMER_CODE, 1),
+                           ("sensor baud", ADDR_SENSOR_UART_BAUD,
+                            LEN_SENSOR_UART_BAUD)):
+        if not (CONFIG_CRC_START <= addr
+                and addr + ln <= CONFIG_CRC_START + CONFIG_CRC_LEN):
+            failures.append(f"{name} is outside the CRC-protected span")
+    # the CRC field itself must be inside the sector write_config() rewrites
+    if not (CONFIG_SECTOR <= ADDR_CONFIG_CRC
+            and ADDR_CONFIG_CRC + LEN_CONFIG_CRC <= CONFIG_SECTOR + SECTOR_SIZE):
+        failures.append("the config CRC is not inside CONFIG_SECTOR")
+
+    # a synthetic sector round-trips: stamp the CRC, then it validates
+    sector = bytearray(b"\x00" * SECTOR_SIZE)
+    sector[ADDR_INSTALLER_CODE - CONFIG_SECTOR:
+           ADDR_INSTALLER_CODE - CONFIG_SECTOR + 4] = b"1561"
+    want = config_crc_of_sector(bytes(sector))
+    sector[ADDR_CONFIG_CRC - CONFIG_SECTOR:
+           ADDR_CONFIG_CRC - CONFIG_SECTOR + LEN_CONFIG_CRC] = \
+        want.to_bytes(LEN_CONFIG_CRC, "little")
+    if config_crc_stored_in_sector(bytes(sector)) != want:
+        failures.append("config CRC does not round-trip through a sector image")
+    elif config_crc_of_sector(bytes(sector)) != want:
+        failures.append("stamping the CRC changed the computed CRC")
+    else:
+        # and changing a protected byte must change the CRC
+        sector[ADDR_INSTALLER_CODE - CONFIG_SECTOR] = ord("2")
+        if config_crc_of_sector(bytes(sector)) == want:
+            failures.append("editing the installer code did not change the CRC")
+        elif verbose:
+            print("  ok  config CRC span, placement and sensitivity")
 
     # sensor-UART baud word: the stored u32 LE equals the baud, and every
     # whitelisted rate must round-trip through encode/decode to its captured
