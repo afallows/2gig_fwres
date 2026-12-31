@@ -31,7 +31,7 @@ SLOTS = {   # same member offsets in GC2E and GC2 1.19.4
     'AlarmReportScreen': (((0x9C,), (20, 68), 'TextBox'), ((0xA0,), (20, 10), 'TextBox')),
     'AlarmsScreen': (((0xC0, 0x9C,), (12, 4), 'Prompt'), ((0xC0, 0xA0,), (12, 24), 'Prompt')),
     'AlertsScreen': (((0xA4, 0x9C,), (12, 4), 'Prompt'), ((0xA4, 0xA0,), (12, 24), 'Prompt')),
-    'AlphaKeypadScreen': (((0x9C,), (13, 31), 'EditField'), ((0xA0,), (56, 111), 'Prompt'), ((0xA4,), (102, 157), 'Prompt'), ((0xA8,), (56, 65), 'Prompt'), ((0xAC,), (102, 65), 'Prompt'), ((0xB0,), (148, 65), 'Prompt'), ((0xB4,), (194, 65), 'Prompt'), ((0xB8,), (240, 65), 'Prompt'), ((0xBC,), (286, 65), 'Prompt'), ((0xC0,), (332, 65), 'Prompt'), ((0xC8,), (424, 65), 'Prompt'), ((0xCC,), (102, 111), 'Prompt'), ((0xD0,), (148, 111), 'Prompt'), ((0xD4,), (194, 111), 'Prompt'), ((0xD8,), (240, 111), 'Prompt'), ((0xDC,), (286, 111), 'Prompt'), ((0xE0,), (332, 111), 'Prompt'), ((0xE4,), (378, 111), 'Prompt'), ((0xE8,), (424, 111), 'Prompt'), ((0xEC,), (148, 157), 'Prompt'), ((0xF0,), (194, 157), 'Prompt'), ((0xF4,), (240, 158), 'Prompt'), ((0xF8,), (286, 157), 'Prompt'), ((0xFC,), (332, 158), 'Prompt'), ((0x100,), (378, 157), 'Prompt'), ((0x104,), (10, 65), 'Prompt'), ((0x10C,), (10, 164), 'Prompt')),
+    'AlphaKeypadScreen': (((0x9C,), (13, 31), 'EditField'), ((0xA0,), (56, 111), 'Prompt'), ((0xA4,), (102, 157), 'Prompt'), ((0xA8,), (56, 65), 'Prompt'), ((0xAC,), (102, 65), 'Prompt'), ((0xB0,), (148, 65), 'Prompt'), ((0xB4,), (194, 65), 'Prompt'), ((0xB8,), (240, 65), 'Prompt'), ((0xBC,), (286, 65), 'Prompt'), ((0xC0,), (332, 65), 'Prompt'), ((0xC4,), (378, 65), 'Prompt'), ((0xC8,), (424, 65), 'Prompt'), ((0xCC,), (102, 111), 'Prompt'), ((0xD0,), (148, 111), 'Prompt'), ((0xD4,), (194, 111), 'Prompt'), ((0xD8,), (240, 111), 'Prompt'), ((0xDC,), (286, 111), 'Prompt'), ((0xE0,), (332, 111), 'Prompt'), ((0xE4,), (378, 111), 'Prompt'), ((0xE8,), (424, 111), 'Prompt'), ((0xEC,), (148, 157), 'Prompt'), ((0xF0,), (194, 157), 'Prompt'), ((0xF4,), (240, 158), 'Prompt'), ((0xF8,), (286, 157), 'Prompt'), ((0xFC,), (332, 158), 'Prompt'), ((0x100,), (378, 157), 'Prompt'), ((0x104,), (10, 65), 'Prompt'), ((0x10C,), (10, 164), 'Prompt')),
     'ArmingScreen': (((0xAC, 0x9C,), (12, 4), 'Prompt'), ((0xAC, 0xA0,), (12, 24), 'Prompt'), ((0xB0, 0x9C,), (64, 188), 'Prompt')),
     'AssertScreen': (((0x9C,), (20, 95), 'TextBox'), ((0xA0,), (20, 50), 'TextBox')),
     'AssociationsScreen': (((0x464, 0x9C,), (12, 4), 'Prompt'), ((0x464, 0xA0,), (12, 24), 'Prompt')),
@@ -47,7 +47,7 @@ SLOTS = {   # same member offsets in GC2E and GC2 1.19.4
     'DeleteMsgScreen': (((0x9C,), (20, 68), 'TextBox'),),
     'DeleteUserScreen': (((0x9C,), (20, 68), 'TextBox'),),
     'DisplayLitScreen': (((0xB4, 0x9C,), (12, 4), 'Prompt'), ((0xB4, 0xA0,), (12, 24), 'Prompt')),
-    'DoorLockActionScreen': (((0xA0,), (75, 52), 'TextBox'), ((0xD4, 0x9C,), (12, 4), 'Prompt'), ((0xD4, 0xA0,), (12, 24), 'Prompt')),
+    'DoorLockActionScreen': (((0xA0,), (75, 52), 'TextBox'), ((0xB8,), (75, 150), 'TextBox'), ((0xCC,), (253, 150), 'TextBox'), ((0xD4, 0x9C,), (12, 4), 'Prompt'), ((0xD4, 0xA0,), (12, 24), 'Prompt')),
     'DoorLockUsersScreen': (((0xA8, 0x9C,), (12, 4), 'Prompt'), ((0xA8, 0xA0,), (12, 24), 'Prompt')),
     'EN50131OverrideScreen': (((0xAC, 0x9C,), (12, 4), 'Prompt'), ((0xAC, 0xA0,), (12, 24), 'Prompt')),
     'EmergencyScreen': (((0xA8, 0x9C,), (12, 4), 'Prompt'), ((0xA8, 0xA0,), (12, 24), 'Prompt')),
@@ -55,8 +55,8 @@ SLOTS = {   # same member offsets in GC2E and GC2 1.19.4
     'EnergyHistoryScreen': (((0xB4,), (74, 27), 'Prompt'), ((0xB8,), (74, 9), 'Prompt')),
     'EnergyMeterSetupScreen': (((0xA8, 0x9C,), (12, 4), 'Prompt'), ((0xA8, 0xA0,), (12, 24), 'Prompt')),
     'EnergyToolboxScreen': (((0xA0,), (42, 155), 'Prompt'), ((0xAC, 0x9C,), (12, 4), 'Prompt'), ((0xAC, 0xA0,), (12, 24), 'Prompt')),
-    'EventRuleDeleteScreen': (((0xA0,), (75, 174), 'Prompt'),),
-    'EventRuleScreen': (((0xA0,), (75, 174), 'Prompt'), ((0xC8, 0x9C,), (12, 4), 'Prompt'), ((0xC8, 0xA0,), (12, 24), 'Prompt')),
+    'EventRuleDeleteScreen': (((0x9C,), (75, 125), 'Prompt'), ((0xA0,), (75, 174), 'Prompt')),
+    'EventRuleScreen': (((0xA0,), (75, 174), 'Prompt'), ((0xA4,), (75, 125), 'Prompt'), ((0xBC,), (20, 51), 'TextBox'), ((0xC8, 0x9C,), (12, 4), 'Prompt'), ((0xC8, 0xA0,), (12, 24), 'Prompt')),
     'EventRulesScreen': (((0xB4, 0x9C,), (12, 4), 'Prompt'), ((0xB4, 0xA0,), (12, 24), 'Prompt')),
     'FixedPointKeypadScreen': (((0x9C,), (13, 31), 'EditField'),),
     'GdcAlertsScreen': (((0xA4, 0x9C,), (12, 4), 'Prompt'), ((0xA4, 0xA0,), (12, 24), 'Prompt')),
@@ -86,6 +86,7 @@ SLOTS = {   # same member offsets in GC2E and GC2 1.19.4
     'SystemHistoryFilterScreen': (((0xCC, 0x9C,), (12, 4), 'Prompt'), ((0xCC, 0xA0,), (12, 24), 'Prompt')),
     'SystemHistoryScreen': (((0xB0, 0x9C,), (12, 4), 'Prompt'), ((0xB0, 0xA0,), (12, 24), 'Prompt')),
     'TestConfirmationKeypadScreen': (((0x9C,), (13, 31), 'EditField'), ((0xA4, 0x9C,), (12, 4), 'Prompt')),
+    'ThermostatActionScreen': (((0xAC,), (75, 122), 'Prompt'), ((0xB0,), (75, 104), 'Prompt'), ((0xBC,), (306, 122), 'Prompt'), ((0xC8,), (75, 51), 'TextBox'), ((0xD4,), (75, 173), 'Prompt'), ((0xD8,), (75, 155), 'Prompt'), ((0xF0,), (306, 173), 'Prompt'), ((0x4A8, 0x9C,), (12, 4), 'Prompt'), ((0x4A8, 0xA0,), (12, 24), 'Prompt')),
     'ToolboxScreen1': (((0xA0, 0x9C,), (12, 4), 'Prompt'), ((0xA0, 0xA0,), (12, 24), 'Prompt')),
     'UserScheduleScreen': (((0x9C,), (60, 152), 'TextBox'), ((0xC8, 0x9C,), (12, 4), 'Prompt'), ((0xC8, 0xA0,), (12, 24), 'Prompt')),
     'UserSchedulesScreen': (((0xB4, 0x9C,), (12, 4), 'Prompt'), ((0xB4, 0xA0,), (12, 24), 'Prompt')),
@@ -96,7 +97,10 @@ SLOTS = {   # same member offsets in GC2E and GC2 1.19.4
     'ZWaveDevicesScreen': (((0xB0, 0x9C,), (12, 4), 'Prompt'), ((0xB0, 0xA0,), (12, 24), 'Prompt')),
     'ZWaveHomeScreen': (((0xB8, 0x9C,), (12, 4), 'Prompt'), ((0xB8, 0xA0,), (12, 24), 'Prompt')),
     'ZWaveRemoveFailedDevicesScreen': (((0x458, 0x9C,), (12, 4), 'Prompt'), ((0x458, 0xA0,), (12, 24), 'Prompt')),
+    'DeleteUserScheduleScreen': (((0x9C,), (20, 68), 'TextBox'),),
+    'ZWaveShiftControllerScreen': (((0x9C,), (20, 68), 'TextBox'),),
     'ZWaveUserDevicesScreen': (((0x454, 0x9C,), (12, 4), 'Prompt'), ((0x454, 0xA0,), (12, 24), 'Prompt')),
+    'ZWaveUserDevicesChildrenScreen': (((0xA4, 0x9C,), (12, 4), 'Prompt'), ((0xA4, 0xA0,), (12, 24), 'Prompt')),
 }
 SLOTS_E = {   # GC2E only, or different there
     'SecurityScreen': (((0x100, 0x9C,), (12, 4), 'Prompt'), ((0x100, 0xA0,), (12, 24), 'Prompt')),
@@ -106,15 +110,17 @@ SLOTS_E = {   # GC2E only, or different there
     'GarageDoorScreen': (((0xD4, 0x9C,), (12, 4), 'Prompt'), ((0xD4, 0xA0,), (12, 24), 'Prompt')),
     'MessageScreen': (((0xA0,), (20, 68), 'TextBox'), ((0xA4,), (20, 10), 'TextBox')),
     'SwitchScreen': (((0xC4,), (47, 71), 'Prompt'), ((0xD8, 0x9C,), (12, 4), 'Prompt'), ((0xD8, 0xA0,), (12, 24), 'Prompt')),
-    'ThermostatActionScreen': (((0xC8,), (75, 51), 'TextBox'),),
     'ThermostatScreen2': (((0xC8, 0x9C,), (12, 4), 'Prompt'), ((0xC8, 0xA0,), (12, 24), 'Prompt')),
     'ToolboxScreen2': (((0xA0, 0x9C,), (12, 4), 'Prompt'), ((0xA0, 0xA0,), (12, 24), 'Prompt')),
     'ToolboxScreen3': (((0xA8, 0x9C,), (12, 4), 'Prompt'), ((0xA8, 0xA0,), (12, 24), 'Prompt')),
     'UserScreen': (((0x9C,), (157, 164), 'Prompt'), ((0xD0, 0x9C,), (12, 4), 'Prompt'), ((0xD0, 0xA0,), (12, 24), 'Prompt')),
     'ZWaveAdvancedToolboxScreen': (((0xA4, 0x9C,), (12, 4), 'Prompt'), ((0xA4, 0xA0,), (12, 24), 'Prompt')),
-    'ZWaveCheckNetworkScreen': (((0xA0,), (21, 149), 'TextBox'),),
-    'ZWaveS2DSKAuthScreen': (((0x9C,), (13, 33), 'EditField'), ((0xAC, 0x9C,), (12, 4), 'Prompt')),
-    'ZWaveS2DisplayRequestScreen': (((0xA0,), (253, 62), 'Prompt'), ((0xB0, 0x9C,), (12, 4), 'Prompt'), ((0xB0, 0xA0,), (12, 24), 'Prompt')),
+    'ZWaveCheckNetworkScreen': (((0x9C,), (21, 117), 'TextBox'), ((0xA0,), (21, 149), 'TextBox'), ((0xA4,), (20, 10), 'TextBox')),
+    'ZWaveLearnControllerScreen': (((0xA0,), (20, 69), 'TextBox'), ((0xA4,), (20, 10), 'TextBox')),
+    'ZWaveRediscoverNetworkScreen': (((0x9C,), (20, 68), 'TextBox'),),
+    'ZWaveRemoveDeviceConfirmationScreen': (((0x9C,), (20, 68), 'TextBox'),),
+    'ZWaveS2DSKAuthScreen': (((0x9C,), (13, 33), 'EditField'), ((0xA0,), (245, 58), 'Prompt'), ((0xA4,), (245, 82), 'Prompt'), ((0xAC, 0x9C,), (12, 4), 'Prompt')),
+    'ZWaveS2DisplayRequestScreen': (((0xA0,), (253, 62), 'Prompt'), ((0xA4,), (40, 85), 'Prompt'), ((0xA8,), (10, 175), 'Prompt'), ((0xAC,), (10, 150), 'Prompt'), ((0xB0, 0x9C,), (12, 4), 'Prompt'), ((0xB0, 0xA0,), (12, 24), 'Prompt')),
     'ZWaveS2KeysRequestScreen': (((0xC0, 0x9C,), (12, 4), 'Prompt'), ((0xC0, 0xA0,), (12, 24), 'Prompt')),
     'ZWaveToolboxScreen': (((0xA0, 0x9C,), (12, 4), 'Prompt'), ((0xA0, 0xA0,), (12, 24), 'Prompt')),
 }
@@ -125,8 +131,11 @@ SLOTS_G = {   # GC2 1.19.4 only, or different there
     'GarageDoorScreen': (((0xD0, 0x9C,), (12, 4), 'Prompt'), ((0xD0, 0xA0,), (12, 24), 'Prompt')),
     'MessageScreen': (((0x9C,), (20, 68), 'TextBox'), ((0xA0,), (20, 10), 'TextBox')),
     'SecurityScreen': (((0x100, 0x9C,), (12, 4), 'Prompt'), ((0x100, 0xA0,), (12, 24), 'Prompt')),
+    'ZWaveCheckNetworkScreen': (((0x9C,), (20, 10), 'TextBox'),),
+    # no pointer to this one: last child, the one before it, its child
+    'ZWaveRemoveDeviceConfirmationScreen': (((0x2C, 0x30, 0x2C), (20, 68), 'TextBox'),),
+    'ZWaveLearnControllerScreen': (((0x9C,), (20, 69), 'TextBox'),),
     'SwitchScreen': (((0xC8,), (47, 71), 'Prompt'), ((0xD4, 0x9C,), (12, 4), 'Prompt'), ((0xD4, 0xA0,), (12, 24), 'Prompt')),
-    'ThermostatActionScreen': (((0x4A8, 0x9C,), (12, 4), 'Prompt'), ((0x4A8, 0xA0,), (12, 24), 'Prompt')),
     'ThermostatScreen': (((0x108, 0x9C,), (12, 4), 'Prompt'), ((0x108, 0xA0,), (12, 24), 'Prompt')),
     'ToolboxScreen2': (((0x9C, 0x9C,), (12, 4), 'Prompt'), ((0x9C, 0xA0,), (12, 24), 'Prompt')),
     'ToolboxScreen3': (((0xA4, 0x9C,), (12, 4), 'Prompt'), ((0xA4, 0xA0,), (12, 24), 'Prompt')),
@@ -135,7 +144,10 @@ SLOTS_G = {   # GC2 1.19.4 only, or different there
     'ZWaveToolboxScreen': (((0x9C, 0x9C,), (12, 4), 'Prompt'), ((0x9C, 0xA0,), (12, 24), 'Prompt')),
 }
 CONTROL_SLOTS = {
-    'ActionControl': ((0xA0, (42, 4), 'Prompt'), (0xA4, (339, 4), 'Prompt'), (0xA8, (42, 21), 'Prompt')),
+    'AddDeviceControl': ((0x9C, (4, 3), 'Prompt'), (0xA0, (4, 23), 'Prompt'), (0xA4, (295, 3), 'Prompt'), (0xA8, (343, 3), 'Prompt'), (0xAC, (295, 23), 'Prompt')),
+    'DeviceDiscoveredControl': ((0x9C, (342, 4), 'Prompt'), (0xA0, (4, 23), 'Prompt')),
+    'ActionControl': ((0xA0, (42, 4), 'Prompt'), (0xA4, (339, 4), 'Prompt'), (0xA8, (42, 21), 'Prompt'), (0xAC, (8, 2), 'Icon')),
+    'ActionTypeControl': ((0xA0, (339, 4), 'Prompt'), (0xA4, (5, 3), 'Icon'), (0xA8, (42, 0), 'TextBox')),
     'AssociationControl': ((0xA0, (8, 4), 'Prompt'), (0xA8, (8, 20), 'Prompt'), (0xAC, (212, 21), 'Prompt'), (0xB0, (302, 21), 'Prompt'), (0xB4, (302, 4), 'Prompt')),
     'AttributeControl': ((0x9C, (4, 2), 'Prompt'), (0xA0, (184, 2), 'Prompt')),
     'BypassControl': ((0xA0, (342, 4), 'Prompt'), (0xA4, (12, 0), 'TextBox')),
@@ -180,12 +192,98 @@ ROW_ARRAYS = {
     "UserSchedulesScreen": (0xA8, "UserScheduleControl", 13, 55, 48),
     "ScenesScreen": (0xB4, "SceneControl", 164, 49, 52),
     "SceneScreen": (0xA4, "ActionControl", 13, 55, 49),
+    "ActionTypeScreen": (0xA8, "ActionTypeControl", 13, 55, 49),
     "EventRulesScreen": (0xA8, "EventRuleControl", 13, 55, 49),
     "AssociationsScreen": (0xB4, "AssociationControl", 13, 55, 48),
     "ChimeScreen": (0xA8, "ChimeControl", 13, 55, 48),
     "ZWaveUserDevicesScreen": (0xA4, "ZWaveDeviceButton", 13, 55, 48),
     "ZWaveDevicesScreen": (0xA4, "ZWaveBasicDeviceButton", 13, 55, 48),
+    "ZWaveUserDevicesChildrenScreen": (0xA8, "ZWaveDeviceButton", 13, 55, 48),
+    "ZWaveControllersScreen": (0xA4, "AddDeviceControl", 13, 55, 48),
+    "ZWaveRemoveFailedDevicesScreen": (0x44C, "ZWaveRemoveDeviceControl",
+                                       13, 55, 48),
+    # one of three classes per row, and at another place in each image: only
+    # `add_remove_plan` reads it
+    "AddRemoveDevicesScreen": (None, "AddDeviceControl", 13, 55, 48),
 }
+
+#: Screens read through their own object (`object_plan`), and the widgets each
+#: of them shows, hides or re-draws while it is up: (offset of the pointer to
+#: it, kind, x, y).  The offsets are every one the class passes to SetVisible
+#: or sets an icon through, the same in both images.  Kinds: B button, I icon,
+#: C check box, S the dimmer slider.  The texts are in the SLOTS tables, the
+#: rows in ROW_ARRAYS.
+WATCH = {
+    "ActionTypeScreen": (
+        (0x9C, "B", 398, 153), (0xA0, "B", 398, 55),),
+    "DoorLockActionScreen": (
+        (0x9C, "B", 166, 218), (0xA4, "B", 13, 52), (0xA8, "B", 421, 52),
+        (0xAC, "B", 68, 103), (0xB0, "I", 73, 111), (0xB4, "I", 109, 110),
+        (0xBC, "I", 109, 110), (0xC0, "B", 246, 103), (0xC4, "I", 251, 111),
+        (0xC8, "I", 287, 109), (0xD0, "I", 287, 109),),
+    "EventRuleScreen": (
+        (0xB0, "B", 13, 156), (0xB4, "B", 420, 156), (0xB8, "B", 166, 218),),
+    "EventRulesScreen": (
+        (0x9C, "B", 398, 55), (0xA0, "B", 398, 153),),
+    "SceneScreen": (
+        (0x9C, "B", 398, 153), (0xA0, "B", 398, 55),),
+    "ScenesScreen": (
+        (0x9C, "B", 398, 153), (0xA0, "B", 398, 49), (0xA8, "B", 13, 50),
+        (0xAC, "B", 13, 154), (0xB0, "B", 13, 102),),
+    "SwitchActionScreen": (
+        (0x9C, "B", 165, 218), (0xA4, "B", 13, 52), (0xA8, "B", 421, 52),
+        (0xC4, "S", 13, 154), (0xB0, "I", 16, 109), (0xBC, "I", 245, 109),),
+    "ThermostatActionScreen": (
+        (0x9C, "B", 189, 104), (0xA0, "B", 13, 104), (0xA4, "B", 244, 104),
+        (0xA8, "I", 68, 102), (0xB4, "B", 165, 218), (0xB8, "I", 299, 102),
+        (0xC0, "B", 13, 53), (0xC4, "B", 420, 53), (0xCC, "B", 13, 155),
+        (0xD0, "I", 68, 153), (0xDC, "B", 189, 155), (0xE0, "B", 420, 104),
+        (0xE4, "B", 244, 155), (0xE8, "B", 420, 155), (0xEC, "I", 299, 153),),
+    "UserScheduleScreen": (
+        (0xC4, "B", 166, 218), (0xA4, "I", 32, 95), (0xB0, "I", 178, 95),
+        (0xBC, "I", 324, 95),),
+    "UserSchedulesScreen": (
+        (0x9C, "B", 398, 55), (0xA0, "B", 398, 153), (0xA4, "B", 241, 218),),
+    "WeeklyUserScheduleScreen": (
+        (0x9C, "C", 13, 61), (0xA0, "C", 105, 61), (0xA4, "C", 197, 61),
+        (0xA8, "C", 289, 60), (0xAC, "C", 381, 60), (0xB0, "C", 150, 110),
+        (0xB4, "C", 242, 110),),
+    "ZWaveLearnControllerScreen": (),
+    "ZWaveRediscoverNetworkScreen": (),
+    "ZWaveS2KeysRequestScreen": (),
+    "AlphaKeypadScreen": ((0x108, "I", 21, 114),),   # shift; PLANS does the rest
+    "SceneDeleteScreen": (),
+    "EventRuleDeleteScreen": (),
+    "ActionDeleteScreen": (),
+    "DayUserScheduleScreen": (),
+    "DaysUserScheduleScreen": (),
+    "DeleteUserScheduleScreen": (),
+    "ZWaveCheckNetworkScreen": (),
+    "ZWaveShiftControllerScreen": (),
+    "ZWaveRemoveDeviceConfirmationScreen": (),
+    "ZWaveS2DSKAuthScreen": (),
+    "ZWaveS2DisplayRequestScreen": (),
+}
+#: ... and where the custom (1.24) image has more of them.
+WATCH_E = {
+    "ZWaveLearnControllerScreen": (
+        (0x9C, "B", 13, 218), (0xA8, "B", 345, 218),),
+    "ZWaveRediscoverNetworkScreen": (
+        (0xA0, "B", 345, 218),),
+    "ZWaveS2KeysRequestScreen": (
+        (0xA0, "I", 35, 85), (0xA8, "I", 258, 85), (0xB0, "I", 35, 149),
+        (0xB8, "I", 257, 149),),
+}
+#: The panel builds the first of these under the id of the second.
+BUILT_AS = {"WeeklyUserScheduleScreen": "UserScheduleScreen"}
+_KIND = {"B": "PegBitmapButton", "I": "PegIcon", "C": "PegCheckBox",
+         "S": "ThinSliderControl"}
+#: ... and those that change with nobody pressing anything.
+CHANGING = frozenset((
+    "ZWaveCheckNetworkScreen", "ZWaveLearnControllerScreen",
+    "ZWaveRediscoverNetworkScreen", "ZWaveRemoveDeviceConfirmationScreen",
+    "ZWaveShiftControllerScreen", "ZWaveS2KeysRequestScreen",
+    "ZWaveS2DSKAuthScreen", "ZWaveS2DisplayRequestScreen"))
 
 #: Run-time addresses per image.
 ADDR = {
@@ -212,6 +310,13 @@ ADDR = {
     "report_body":   {"E": 0x0166AD34, "G": 0x0163B9C8},
     "numkey_title":  {"E": 0x01670ACC, "G": 0x016416FC},
     "alphakey_title": {"E": 0x01672038, "G": 0x01642C50},
+    # {first row, filter list, title string id, 2nd title line string id}
+    "zw_user":       {"E": 0x0166B094, "G": 0x0163BD28},
+    "zw_ctl_scroll": {"E": 0x016725EC, "G": 0x016431FC},
+    "zw_dev_scroll": {"E": 0x016725E8, "G": 0x016431F8},
+    "zw_devices":    {"E": 0x0166B150, "G": 0x0163BDA4},   # {count, nodes...}
+    "zw_mode":       {"E": 0x016721D0, "G": 0x01642DE8},   # 5 add, 6 remove
+    "zw_assoc":      {"E": 0x01671C30, "G": 0x01642848},   # {state, first row}
 }
 #: Literal-pool word holding each address, for `verify_image`: the pool belongs
 #: to the routine the address was read from (e.g. the list's refresh routine,
@@ -241,6 +346,12 @@ ANCHORS = {
     "report_body": {"E": 0x30DC30, "G": 0x35B9B8},
     "numkey_title": {"E": 0x379394, "G": 0x3B7914},
     "alphakey_title": {"E": 0x3BC384, "G": 0x3F79C4},
+    "zw_user": {"E": 0x332170, "G": 0x37F44C},
+    "zw_ctl_scroll": {"E": 0x3DEB48, "G": 0x418C84},
+    "zw_dev_scroll": {"E": 0x3DC788, "G": 0x4168C4},
+    "zw_devices": {"E": 0x34FFA0, "G": 0x39232C},
+    "zw_mode": {"E": 0x3BE904, "G": 0x3F9F5C},
+    "zw_assoc": {"E": 0x3B59AC, "G": 0x3F1040},
 }
 
 
@@ -275,7 +386,13 @@ class Env:
     word      f(vocabulary word id) -> text or None (history rows)
     users     set of used user slots 1..64 (`users` census), or None
     dmy       True when the panel's locale prints dd.mm.yyyy / 24 h
+    string    f(string id) -> text or None
+    vtables   {PegPrompt / PegTextBox / PegEditField: vtable word}
+    partial   what a plan has so far, for the caller to show meanwhile
     """
+    partial = None
+    vtables = {}
+    string = staticmethod(lambda i: None)
 
     def __init__(self, tag, image=b"", zone_name=None, word=None, users=None,
                  dmy=False):
@@ -289,11 +406,20 @@ class Env:
 
 class Result:
     """text {(x, y): str|None}; rows = rows drawn, count = list length,
-    offset = first row shown (each None when it does not apply/is unknown)."""
+    offset = first row shown (each None when it does not apply/is unknown).
+
+    A plan that reads everything itself sets `own`, and may add
+      look   [per row: {"control": class, "plate"/"icon"/"back": bitmap id,
+              "hide": origins, "move"/"widen": {origin: pixels}}]
+      shown  {member offset of a widget in the screen object: on the glass?}
+      faces  {member offset of a button: bitmap id of its face}
+      dead   member offsets of buttons that are there but do nothing"""
+    own = False
 
     def __init__(self, text=None, rows=None, count=None, offset=None):
         self.text = text if text is not None else {}
         self.rows, self.count, self.offset = rows, count, offset
+        self.look, self.shown, self.faces, self.dead = [], {}, {}, set()
 
 
 PENDING = object()
@@ -305,12 +431,27 @@ def run(plan, raw):
     try:
         want = next(plan)
         while True:
-            b = raw(*want)
+            b = _fetch(want, raw)
             if b is None:
                 return PENDING
             want = plan.send(b)
     except StopIteration as e:
         return e.value
+
+
+def _fetch(want, raw):
+    """One wanted (addr, n), or a tuple of wants: all asked for, None until
+    all are in."""
+    if isinstance(want[0], int):
+        return raw(*want)
+    got = [_fetch(w, raw) for w in want]
+    return None if any(b is None for b in got) else got
+
+
+def side_by_side(plans, raw):
+    """Run several plans as far as `raw` allows.  True when all are done.
+    Nearby blocks they need at the same time then come in one read."""
+    return all([run(p, raw) is not PENDING for p in plans])
 
 
 # ---------------------------------------------------------- pure decoders
@@ -859,6 +1000,30 @@ def static_plan(*parts):
     return plan
 
 
+#: the keys' prompts in the order the panel fills them in
+ALPHA_KEYS = ((10, 65),) + tuple((x, 65) for x in range(56, 425, 46)) + tuple(
+    (x, 111) for x in range(56, 425, 46)) + (
+    (102, 157), (148, 157), (194, 157), (240, 158), (286, 157), (332, 158),
+    (378, 157))
+
+
+def alpha_plan(obj, env):
+    """The keys are the characters of one string: abc, ABC, 123, ()[]."""
+    r = Result({(12, 4): None})
+    r.text[12, 4] = wide((yield (env.a("alphakey_title"), 0x60)))
+    w = u32s((yield (obj + 0x114, 0x20)))
+    mode, keys = w[0], w[4:8]
+    if mode > 3:
+        return None
+    t = wide((yield (keys[mode], 0x40)))
+    if t is None:
+        return None
+    r.text.update(zip(ALPHA_KEYS, t[:26].ljust(26, "\0").replace("\0", " ")))
+    r.text[10, 164] = env.string(
+        0xE1 if mode > 1 else {"E": 0x5F1, "G": 0x5A9}[env.tag])
+    return r
+
+
 PANEL_TEST_STATE = ("test has not been performed", "test passed",
                     "test failed")
 
@@ -1091,6 +1256,290 @@ def radio_modem_plan(obj, env):
     return r
 
 
+# ----------------------------------------------------------------- Z-Wave
+# Every Z-Wave list keeps {count, node number * 232} and three row pointers,
+# and shows the up key iff offset > 0 and the down key iff offset < count - 3.
+# The row and node numbers are therefore known before any row is read; each row
+# costs one read for its members and two for each text that is left.
+VISIBLE, FACE = 0x44, 0x130              # any widget: bit 0; button: bitmap id
+#: {row class: (origin of the row number, origin of the node number)}
+ROW_NUMBERS = {
+    "ZWaveDeviceButton": ((339, 4), (339, 21)),
+    "ZWaveBasicDeviceButton": ((343, 3), (295, 3)),
+    "ZWaveRemoveDeviceControl": ((339, 4), (308, 4)),
+    "AssociationControl": ((302, 4), (302, 21)),
+    "AddDeviceControl": ((343, 3), (295, 3)),
+    "RemoveDeviceControl": ((342, 4), None),
+    "DeviceDiscoveredControl": ((342, 4), None),
+}
+#: Row classes whose plate (member +0x9C) has another colour for a device that
+#: failed inclusion or whose information is not complete.
+PLATE_ROWS = {"E": ("ZWaveDeviceButton", "ZWaveBasicDeviceButton"),
+              "G": ("ZWaveBasicDeviceButton",)}
+BACK_ROWS = ("AddDeviceControl",)        # the colour is the row's background
+#: Row classes that say the same whatever the device is.
+STATIC_ROWS = {"E": ("RemoveDeviceControl",),
+               "G": ("RemoveDeviceControl", "DeviceDiscoveredControl")}
+CAPTIONS = ((212, 21), (251, 21))        # the word `node:`, from the constructor
+
+
+def _own(env, count=None, offset=None):
+    r = Result({}, count=count, offset=offset)
+    r.own = True
+    env.partial = r
+    return r
+
+
+def _nodes(b, count, offset, at):
+    """Node numbers of the rows shown: from `b`, which starts at the count
+    word, else read at `at` (the address of that word)."""
+    n = min(3, count - offset)
+    lo = 4 + 4 * offset
+    if n <= 0:
+        return []
+    if lo + 4 * n > len(b):
+        b, lo = (yield (at + lo, 0x20)), 0
+    return list(u32s(b[lo:lo + 4 * n]))
+
+
+def _zw_rows(r, env, ptrs, classes, nodes, x=13, y0=55, pitch=48):
+    """Fill in `r` with the rows at `ptrs`.  False: not the layout we know."""
+    if any(p and not _heap(p) for p in ptrs):
+        return False
+    n = next((k for k, p in enumerate(ptrs) if not p), 3)
+    r.look = [{"control": c} for c in classes[:n]]
+    r.rows = n
+    for k in range(n):
+        slots = control_slots(classes[k], env.tag)
+        row, node = ROW_NUMBERS[classes[k]]
+        for _m, (dx, dy), _k in slots:
+            if classes[k] not in STATIC_ROWS[env.tag] and (
+                    dx, dy) not in CAPTIONS:
+                r.text[(x + dx, y0 + pitch * k + dy)] = None
+        r.text[(x + row[0], y0 + pitch * k + row[1])] = str(r.offset + k + 1)
+        if node and k < len(nodes) and 0 < nodes[k] <= 0xFF:
+            r.text[(x + node[0], y0 + pitch * k + node[1])] = str(nodes[k])
+    plates = []
+    for k in range(n):
+        cls, look = classes[k], r.look[k]
+        if cls in STATIC_ROWS[env.tag]:
+            continue                       # nothing in it left to read
+        b = yield (ptrs[k] + 0x8C, 0x38)
+        w = u32s(b)
+        if cls in BACK_ROWS and w[0] & 0xFFFF:
+            look["back"] = w[0] & 0xFFFF
+        if cls == "AssociationControl":
+            _association_look(look, w[(0xBC - 0x8C) // 4], b[0xC0 - 0x8C])
+        if cls in PLATE_ROWS[env.tag]:
+            plates.append((look, w[(0x9C - 0x8C) // 4]))
+        todo = []
+        for m, (dx, dy), kind in control_slots(cls, env.tag):
+            o, p = (x + dx, y0 + pitch * k + dy), w[(m - 0x8C) // 4]
+            if r.text.get(o, "") is None and _heap(p):
+                todo.append((o, p, kind))
+        # a row's strings were made one after the other: fetch neighbours in one
+        # read (`_widget_text` then finds them there)
+        at = []
+        for _o, p, _k in todo:
+            t = u32s((yield (p + 0x50, 0x10)))[2]
+            if 0x01000000 <= t < 0x02000000:
+                at.append(t)
+        for a, b in zip(sorted(at), sorted(at)[1:]):
+            if b - a <= 0xA0:
+                yield (a, b - a + 0x40)
+        for o, p, kind in todo:
+            r.text[o] = yield from _widget_text(p, kind, env.vtables)
+    for look, p in plates:                 # last: the texts matter more
+        if _heap(p):
+            look["plate"] = u32s((yield (p + FACE, 0x20)))[0] & 0xFFFF
+    return True
+
+
+def _association_look(look, mode, ticked):
+    if mode == 0:                          # the device list: no tick box
+        look.update(hide=((336, 4),), widen={(8, 20): 40},
+                    move={(212, 21): 40, (302, 21): 40, (302, 4): 40})
+    elif mode in (1, 3):
+        look["icon"] = 0x62 if ticked else 0x61
+
+
+def zw_user_devices_plan(obj, env):
+    off, _f, title, line2 = u32s((yield (env.a("zw_user"), 0x20)))[:4]
+    b = yield (obj + 0xA4, 0x30)
+    w = u32s(b)
+    r = _own(env, w[3], scroll(off, w[3]))
+    r.text[(12, 4)], r.text[(12, 24)] = env.string(title), env.string(line2)
+    nodes = yield from _nodes(b[12:], w[3], r.offset, obj + 0xB0)
+    ok = yield from _zw_rows(r, env, w[:3], ["ZWaveDeviceButton"] * 3, nodes)
+    return r if ok else None
+
+
+def zw_children_plan(obj, env):
+    """A device's endpoints; the panel prints `channel` and endpoint + 1."""
+    w = u32s((yield (obj + 0xA8, 0x20)))
+    off = scroll(w[4], w[3])
+    r = _own(env, w[3], off)
+    ok = yield from _zw_rows(r, env, w[:3], ["ZWaveDeviceButton"] * 3,
+                             [off + k + 1 for k in range(3)])
+    if not ok:
+        return None
+    for k in range(r.rows):
+        r.text[(13 + 251, 55 + 48 * k + 21)] = env.string(0x12C)
+    yield from _titles(r, "ZWaveUserDevicesChildrenScreen", obj, env)
+    return r
+
+
+def _titles(r, name, obj, env):
+    t = yield from slot_plan(name, obj, env, env.vtables)
+    r.text.update(t.text)
+
+
+def zw_controllers_plan(obj, env):
+    off = u32s((yield (env.a("zw_ctl_scroll"), 0x20)))[0]
+    b = yield (obj + 0xA4, 0x30)
+    w = u32s(b)
+    r = _own(env, w[3], scroll(off, w[3]))
+    nodes = yield from _nodes(b[12:], w[3], r.offset, obj + 0xB0)
+    ok = yield from _zw_rows(r, env, w[:3], ["AddDeviceControl"] * 3, nodes)
+    return r if ok else None
+
+
+def zw_devices_plan(obj, env):
+    off = u32s((yield (env.a("zw_dev_scroll"), 0x20)))[0]
+    b = yield (env.a("zw_devices"), 0x20)
+    n = u32s(b)[0]
+    r = _own(env, n, scroll(off, n))
+    ptrs = u32s((yield (obj + 0xA4, 0x20)))[:3]
+    nodes = yield from _nodes(b, n, r.offset, env.a("zw_devices"))
+    ok = yield from _zw_rows(r, env, ptrs, ["ZWaveBasicDeviceButton"] * 3,
+                             nodes)
+    return r if ok else None
+
+
+def zw_remove_failed_plan(obj, env):
+    b = yield (obj + 0xA4, 0x20)
+    off, n = u32s(b)[:2]
+    r = _own(env, n, scroll(off, n))
+    ptrs = u32s((yield (obj + 0x44C, 0x20)))[:3]
+    nodes = yield from _nodes(b[4:], n, r.offset, obj + 0xA8)
+    ok = yield from _zw_rows(r, env, ptrs, ["ZWaveRemoveDeviceControl"] * 3,
+                             nodes)
+    return r if ok else None
+
+
+def associations_plan(obj, env):
+    state, off = u32s((yield (env.a("zw_assoc"), 0x20)))[:2]
+    b = yield (obj + 0xB4, 0x30)
+    w = u32s(b)
+    r = _own(env, w[3], scroll(off, w[3]))
+    sel = u32s((yield (obj + 0x46C, 0x20)))
+    if state in (0, 1, 3):
+        picked = sel[0] != sel[1]          # a vector: begin, end
+        r.shown = {0xA4: state == 3, 0xAC: state == 3,
+                   0xA8: state == 3 and picked, 0xB0: state == 1 and picked}
+    nodes = yield from _nodes(b[12:], w[3], r.offset, obj + 0xC0)
+    ok = yield from _zw_rows(r, env, w[:3], ["AssociationControl"] * 3, nodes)
+    if not ok:
+        return None
+    yield from _titles(r, "AssociationsScreen", obj, env)
+    return r
+
+
+def add_remove_plan(obj, env):
+    e = env.tag == "E"
+    mode = u32s((yield (env.a("zw_mode"), 0x20)))[0]
+    if mode not in (5, 6):
+        return None
+    count, rows = (0xCC, 0x470) if e else (0xC4, 0x468)
+    lo = 0xA4 if e else count
+    b = yield (obj + lo, 0x38 if e else 0x20)
+    c = yield (obj + rows, 0x20)
+    n, off = u32s(b[count - lo:])[0], u32s(c)[3]
+    r = _own(env, n, scroll(off, n))
+    if mode == 5:
+        ids = (0x6F2, 0x6F3) if e else (0x6A8, 0x6A9)
+        known = c[16 + r.offset:19 + r.offset]
+        if len(known) < 3:
+            known = (yield (obj + rows + 0x10 + r.offset, 0x20))[:3]
+        cls = ["AddDeviceControl" if f else "DeviceDiscoveredControl"
+               for f in known]
+    else:
+        ids = (0x77E, 0x6F3) if e else (0x704, 0x6A9)
+        cls = ["RemoveDeviceControl"] * 3
+    r.text[(12, 4)], r.text[(12, 24)] = map(env.string, ids)
+    if e:                                  # `back` and `Remove Failed Devices`
+        yield from _shown(r, {m: u32s(b)[(m - lo) // 4] for m in (0xA4, 0xC8)})
+    nodes = yield from _nodes(b[count - lo:], n, r.offset, obj + count)
+    ok = yield from _zw_rows(r, env, u32s(c)[:3], cls, nodes)
+    return r if ok else None
+
+
+def _shown(r, widgets):
+    """{member: pointer} -> r.shown"""
+    for m, p in widgets.items():
+        if _heap(p):
+            r.shown[m] = bool((yield (p + VISIBLE, 0x20))[0] & 1)
+
+
+def zw_home_plan(obj, env):
+    """The tiles of features without a device are grey and do nothing (E);
+    `check network` turns amber while the panel has failed devices."""
+    r = _own(env)
+    b = yield (obj + 0x9C, 0x28)
+    if env.tag == "E":
+        for m, on in zip((0xA0, 0xA4, 0xAC, 0xA8, 0x9C, 0xB4), b[0x20:0x26]):
+            if on > 1:
+                return None
+            if not on:
+                r.faces[m] = 0x148
+                r.dead.add(m)
+    p = u32s(b)[(0xB4 - 0x9C) // 4]
+    if _heap(p) and 0xB4 not in r.dead:
+        r.faces[0xB4] = u32s((yield (p + FACE, 0x20)))[0] & 0xFFFF
+    return r
+
+
+def zw_basic_device_plan(obj, env):
+    r = _own(env)
+    w = u32s((yield (obj + 0x9C, 0x20)))
+    yield from _shown(r, {0x9C: w[0], 0xA0: w[1]})
+    if r.shown.get(0xA0) is not False and _heap(w[2]):
+        r.text[(173, 116)] = yield from _widget_text(w[2], "Prompt",
+                                                     env.vtables)
+    return r
+
+
+def zw_advanced_plan(obj, env):
+    r = _own(env)
+    if env.tag == "E":
+        w = u32s((yield (obj + 0x9C, 0x20)))
+        yield from _shown(r, {0x9C: w[0], 0xA0: w[1]})
+        return r
+    # 1.19.4 builds `shift controller` only for a network it may hand over
+    # (0x5226C); grey in states 4..6.  (Development builds, told by a version
+    # name ending in _DEV, always have it.)
+    role = u32s((yield (0x0101DE9C, 0x20)))[2]
+    flags = yield (0x0101DE9C + 0xF0, 0x20)
+    r.shown["shift"] = role == 1 or bool(flags[2] & 2)
+    if role in (4, 5, 6):
+        r.dead.add("shift")
+    return r
+
+
+def services_plan(obj, env):
+    """The alert key beside `Z-Wave` counts failed Z-Wave devices, not the
+    panel's own alerts."""
+    r = _own(env)
+    w = u32s((yield (obj + 0x9C, 0x20)))
+    yield from _shown(r, {0xA0: w[1], 0xAC: w[4]})
+    if r.shown.get(0xA0) and _heap(w[3]):
+        r.text[(369, 61)] = yield from _widget_text(w[3], "Prompt",
+                                                    env.vtables)
+    if env.tag == "E" and _heap(w[0]):
+        r.faces[0x9C] = u32s((yield (w[0] + FACE, 0x20)))[0] & 0xFFFF
+    return r
+
+
 #: {screen class: plan(obj, env)} - use these first.
 PLANS = {
     "CodeScreen": code_plan,
@@ -1114,8 +1563,158 @@ PLANS = {
     "AlarmReportScreen": static_plan(("report_title", (20, 10), 0xC8),
                                      ("report_body", (20, 68), 0x320)),
     "NumericKeypadScreen": static_plan(("numkey_title", (12, 4), 0xC8)),
-    "AlphaKeypadScreen": static_plan(("alphakey_title", (12, 4), 0xC8)),
+    "AlphaKeypadScreen": alpha_plan,
+    "ZWaveHomeScreen": zw_home_plan,
+    "ZWaveAdvancedToolboxScreen": zw_advanced_plan,
+    "ZWaveBasicDeviceScreen": zw_basic_device_plan,
+    "ZWaveUserDevicesScreen": zw_user_devices_plan,
+    "ZWaveUserDevicesChildrenScreen": zw_children_plan,
+    "ZWaveControllersScreen": zw_controllers_plan,
+    "ZWaveDevicesScreen": zw_devices_plan,
+    "ZWaveRemoveFailedDevicesScreen": zw_remove_failed_plan,
+    "AssociationsScreen": associations_plan,
+    "AddRemoveDevicesScreen": add_remove_plan,
+    "ServicesScreen": services_plan,
 }
+
+
+#: The ones that read everything their screen shows (Result.own).
+OWN_PLANS = frozenset(n for n in PLANS if n.startswith("ZWave") or n in (
+    "AssociationsScreen", "AddRemoveDevicesScreen", "ServicesScreen"))
+
+
+# ---------------------------------------------- a screen's own widgets, live
+class ObjectState:
+    """What `object_walk` found.  Whatever is missing was not read (yet).
+
+    text   {(x, y): str}
+    shown  {(kind, x, y, n): bool}   n: 0 = first widget of that kind there
+    face   {(kind, x, y, n): value}  icon: bitmap number; check box: checked;
+                                     slider: which of its dots is lit, 1..12
+    rows   None or [{(dx, dy): str or bitmap number}], offset = first row"""
+
+    def __init__(self):
+        self.text, self.shown, self.face = {}, {}, {}
+        self.rows = self.offset = None
+
+    def keep(self, old):
+        """Let what a re-read of the same screen has not reached yet stand as
+        it was, so that the picture does not blink."""
+        self.text = {**old.text, **self.text}
+        self.shown = {**old.shown, **self.shown}
+        self.face = {**old.face, **self.face}
+        if self.rows is None:
+            self.rows, self.offset = old.rows, old.offset
+        elif old.rows and self.offset in (None, old.offset):
+            self.offset = old.offset
+            self.rows = [{**(old.rows[k] if k < len(old.rows) else {}), **r}
+                         for k, r in enumerate(self.rows)]
+
+
+def _widget_state(st, p, key, vtables):
+    h = u32s((yield (p + 0x40, 0x18)))     # style, status, id, -, vtable, icon
+    if h[4] != vtables.get(_KIND[key[0]]):
+        return
+    st.shown[key] = bool(h[1] & 1)
+    if key[0] == "I":
+        st.face[key] = h[5]
+    elif key[0] == "C":
+        st.face[key] = bool(h[0] & 0x20000)
+    elif key[0] == "S":
+        st.face[key] = u32s((yield (p + 0xD4, 4)))[0]
+
+
+def _slot_text(st, p, path, origin, kind, vtables):
+    for off in path[1:]:
+        p = u32s((yield (p + off, 4)))[0]
+        if not _heap(p):
+            return
+    if _heap(p):
+        if not u32s((yield (p + 0x40, 0x18)))[1] & 1:
+            st.text[origin] = ""           # hidden, whatever it still says
+            return
+        t = yield from _widget_text(p, kind, vtables)
+        if t is not None:
+            st.text[origin] = t
+
+
+def _row_cell(cell, d, p, kind, vtables):
+    if kind == "Icon":
+        h = u32s((yield (p + 0x50, 8)))
+        t = h[1] if h[0] == vtables["PegIcon"] else None
+    else:
+        t = yield from _widget_text(p, kind, vtables)
+    if t is not None:
+        cell[d] = t
+
+
+def object_walk(name, obj, tag, vtables, raw, again=False):
+    """(ObjectState, finished) of a WATCH screen.  First its buttons are read,
+    then its texts; `again`, after a press, the other way round."""
+    st = ObjectState()
+    watch = watch_for(name, tag)
+    slots = () if name in PLANS else slots_for(name, tag)   # its plan's job
+    array = ROW_ARRAYS.get(name)
+    offs = {w[0] for w in watch} | {s[0][0] for s in slots}
+    if array:
+        offs |= {array[0], array[0] + 4, array[0] + 8}
+    if not offs:
+        return st, True
+    spans = _spans(sorted(offs))
+    got = _fetch(tuple((obj + lo, hi - lo) for lo, hi in spans), raw)
+    if got is None:
+        return st, False
+    member = {lo + 4 * i: v for (lo, _hi), b in zip(spans, got)
+              for i, v in enumerate(u32s(b))}
+    buttons, marks, texts, count = [], [], [], {}
+    for off, k, x, y in watch:
+        n = count[k, x, y] = count.get((k, x, y), -1) + 1
+        if _heap(member[off]):
+            (buttons if k == "B" else marks).append(
+                _widget_state(st, member[off], (k, x, y, n), vtables))
+    for path, origin, kind in slots:
+        if _heap(member[path[0]]):
+            texts.append(_slot_text(st, member[path[0]], path, origin, kind,
+                                    vtables))
+    first, last = (marks + texts, buttons) if again else (
+        buttons + marks + texts, [])
+    done = side_by_side(first, raw)
+    done = _rows(st, array, member, tag, vtables, raw) and done
+    return st, side_by_side(last, raw) and done
+
+
+def _rows(st, array, member, tag, vtables, raw):
+    """Read the rows of the list `array`, if there is one.  True when done."""
+    if not array:
+        return True
+    ptrs = [member[array[0] + 4 * k] for k in range(3)]
+    ptrs = ptrs[:ptrs.index(0)] if 0 in ptrs else ptrs
+    if not all(map(_heap, ptrs)):
+        return True
+    cs = control_slots(array[1], tag)
+    st.rows = [{} for _p in ptrs]
+    lo, hi = min(c[0] for c in cs), max(c[0] for c in cs) + 4
+    got = ptrs and _fetch(tuple((p + lo, hi - lo) for p in ptrs), raw)
+    if got is None:
+        return False
+    cells = []
+    for k, b in enumerate(got):
+        for o, d, kind in cs:
+            q = u32s(b)[(o - lo) // 4]
+            if _heap(q) and (k == 0 or d not in ROW_NUMBER):
+                cells.append(_row_cell(st.rows[k], d, q, kind, vtables))
+    done = side_by_side(cells, raw)
+    # the rows are numbered one after another: only the first number is read
+    for d in ROW_NUMBER & set(st.rows[0] if st.rows else ()):
+        if st.rows[0][d].isdigit():
+            st.offset = int(st.rows[0][d]) - 1
+            for k in range(1, len(st.rows)):
+                st.rows[k][d] = str(st.offset + k + 1)
+    return done
+
+
+#: Where the row controls of the WATCH screens keep the row's number.
+ROW_NUMBER = {(339, 4), (190, 4)}
 
 
 # -------------------------------------------------- the general fall-backs
@@ -1123,6 +1722,10 @@ def slots_for(name, tag):
     """((member path, origin, kind), ...) of `name`'s run-time text widgets."""
     d = SLOTS_E if tag == "E" else SLOTS_G
     return d.get(name) or SLOTS.get(name, ())
+
+
+def watch_for(name, tag):
+    return tag == "E" and WATCH_E.get(name) or WATCH[name]
 
 
 def control_slots(name, tag):
@@ -1143,7 +1746,7 @@ def _widget_text(p, kind, vtables):
         return ""
     if not 0x01000000 <= h[2] < 0x02000000:
         return None
-    for n in (0x40, 0xC0, 0x320):
+    for n in (0x40, 0x80, 0xC0, 0x320):
         t = wide((yield (h[2], n)))
         if t is not None:
             return t

@@ -124,6 +124,33 @@ def _cal_at(d, i):
     return None
 
 
+def find_keys(d):
+    """{'home': event, 'emergency': event} for the two keys beside the glass,
+    or None.  Taken from the firmware's own table of event names, which must
+    also name the finger-down event where `find` found it."""
+    pen = find(d)
+    if not pen:
+        return None
+
+    def at(name):
+        i = d.find(b"\0" + name + b"\0") + 1
+        hits = _all(d, struct.pack("<I", i)) if i else []
+        return hits[0] if len(hits) == 1 else None
+
+    glass = at(b"PANEL_TOUCH_SCREEN_DOWN")
+    out = {"home": at(b"PANEL_HOME_BUTTON_PRESSED"),
+           "emergency": at(b"PANEL_EMERGENCY_BUTTON_PRESSED")}
+    if glass is None or None in out.values():
+        return None
+    base = glass - 4 * pen["down"]
+    out = {k: (v - base) // 4 for k, v in out.items()}
+    return out if all(0 < v < 0x200 for v in out.values()) else None
+
+
+def key_command(event, pressed):
+    return "os_event_put %X %d 0" % (event, 1 if pressed else 0)
+
+
 def _branch_between(d, a, b):
     return any(_w(d, x) >> 24 == 0xEA for x in range(a, b, 4))
 
