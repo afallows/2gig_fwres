@@ -1102,11 +1102,6 @@ PROG_EDIT_KEYS = frozenset(range(2, 11)) | {18, 19, 20, 25, 38, 39}
 #: less than 0x20: a 0x10 read is answered in a form with no address.
 PROBE_JOIN, PROBE_MIN, PROBE_MAX = 0x50, 0x20, 0x180
 PROBE_MISSES = 3
-#: Lists whose rows scroll when a name is too long for them.  Three such rows
-#: keep the panel's UI task so busy that its console stops (both firmwares have
-#: the code).  The panel does not scroll with its backlight off, so it is off
-#: while one of these is up.
-SCROLL_LISTS = frozenset(("ZWaveUserDevicesScreen", "ZWaveDevicesScreen"))
 DEAF_RETRY_MS = 10000       # panel not answering: one read this often...
 DEAF_TRIES = 12             # ...and this many of them (it can queue 64)
 DEAF_START = 9              # startup queries sent without a single reply
@@ -3689,8 +3684,6 @@ class ScreenController(ttk.Frame):
             c = PP.commands(self._pen, 0, 0)[1]
             if self._pen_down or c in self._tx_q or c == self._last_up:
                 out.append(c)
-        if self._dimmed:
-            out.append("lcd_brightness 12")
         return out
 
     def _link_lost(self, why):
@@ -3760,7 +3753,6 @@ class ScreenController(ttk.Frame):
         self.status.set("connected: %s" % what)
         self._log("connected %s" % what)
         self._deaf = self._unanswered = 0
-        self._dimmed = False
         self._live_text.clear()          # may be a different panel
         self._live_state.clear()
         self._prog_parent.clear()
@@ -3873,10 +3865,6 @@ class ScreenController(ttk.Frame):
                     time.sleep(max(0.0, self._tx_wait()))
                     self._tx_write(PP.commands(self._pen, 0, 0)[1])
                     self._pen_down = False
-                if self._dimmed:
-                    self._dimmed = False
-                    time.sleep(max(0.0, self._tx_wait()))
-                    self._tx_write("lcd_brightness 12")
                 time.sleep(max(0.0, self._tx_wait()))
                 self._tx_write("lock 12345678")
                 time.sleep(0.15)          # let it flush out the port
@@ -3982,22 +3970,8 @@ class ScreenController(ttk.Frame):
             self._console_append("write error: %s" % e, tag="sys")
 
     def _backlight(self):
-        self._send("lcd_brightness %d" % (0 if self._dimmed else 12))
+        self._send("lcd_brightness 12")
         self._last_backlight = time.time()
-
-    _dimmed = False                    # backlight off for a scrolling list
-
-    def _dim(self, sid):
-        """Backlight off on a SCROLL_LISTS screen, on again anywhere else.
-        It has to get there within 1.5 s, before the scrolling starts."""
-        dim = self.name_by_id.get(sid) in SCROLL_LISTS
-        if dim == self._dimmed or not self.port:
-            return
-        self._dimmed = dim
-        if dim:
-            self._log("panel backlight off while this list is open: scrolling "
-                      "its long names would stop the panel's console")
-        self._backlight()
 
     def _backlight_keepalive(self):
         if (self.port and (time.time() - self._last_backlight) > 20
@@ -4218,7 +4192,6 @@ class ScreenController(ttk.Frame):
                       "in this image -- staying unknown" % (SCREEN_ID_ADDR, sid))
             return
         self._screen_known = True
-        self._dim(sid)
         self._log("current screen: %d %s (read live from %08X)"
                   % (sid, self.name_by_id.get(sid, "?"), SCREEN_ID_ADDR))
         self._show_screen(sid, force=True)
@@ -11450,7 +11423,6 @@ class ScreenController(ttk.Frame):
                 self.name_by_id.get(sid):
             self._pen_read()                 # it may have been recalibrated
         self._probe_cancel()
-        self._dim(sid)
         self._probe_sid = None
         self._dialog = None
         self._prog_last = None
