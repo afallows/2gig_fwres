@@ -830,6 +830,11 @@ class App:
 
         self.mono = mono_font(root)
         root.title(APP_TITLE)
+        try:
+            root.iconbitmap(default=os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), "fwres.ico"))
+        except tk.TclError:                              # not Windows
+            pass
         root.geometry("%dx%d" % (
             max(1000, min(1620, root.winfo_screenwidth() - 40)),
             max(700, min(1000, root.winfo_screenheight() - 90))))
