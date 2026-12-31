@@ -935,6 +935,15 @@ WIDGET_STATUS_OFF = 0x44
 PSF_VISIBLE = 0x1
 #: plausible SDRAM for a live object; anything else means the walk went wrong
 SDRAM_LO, SDRAM_HI = 0x01000000, 0x01800000
+FLASH_HI = 0x00800000
+
+
+def readable(a, n):
+    """Does the panel have memory at `a` .. `a + n`?  `memory_dump` of anything
+    else is a Data Abort: the panel crashes."""
+    return n > 0 and (0 <= a <= FLASH_HI - n or SDRAM_LO <= a <= SDRAM_HI - n)
+
+
 #: {class name: vtable address} for the LOADED image, filled by
 #: resolve_firmware_facts() from `fwres.screens.analyze(img).classes` -- the
 #: analyzer's vtables reproduce the previously hard-coded GC2 values exactly
@@ -3949,6 +3958,12 @@ class ScreenController(ttk.Frame):
 
     def _tx_write(self, text):
         """The one place a command reaches the panel."""
+        m = re.match(r"\s*memory_dump\w*\s+(?:0x)?([0-9a-f]+)"
+                     r"(?:\s+(?:0x)?([0-9a-f]+))?", text, re.I)
+        if m and not readable(int(m[1], 16), int(m[2] or "10", 16)):
+            self._log("not sent: %s -- the panel has no memory there and "
+                      "would crash" % text.strip())
+            return
         self._console_append("> " + text, tag="tx")      # echo everything sent
         if text.strip().lower().startswith("trouble_memory"):
             # the reply is a FULL re-dump of trouble memory, so the table we
@@ -5000,7 +5015,9 @@ class ScreenController(ttk.Frame):
             gone = [k for k in range(n) if (a + k) not in mem]
             if gone:                           # ask only for what is missing
                 lo = (a + gone[0]) & ~0xF
-                want.append((lo, ((a + gone[-1] + 1 - lo) + 0xF) & ~0xF))
+                size = ((a + gone[-1] + 1 - lo) + 0xF) & ~0xF
+                if readable(lo, size):         # else `a` came from a bad pointer
+                    want.append((lo, size))
                 return None
             return bytes(mem[a + k] for k in range(n))
 
@@ -6959,7 +6976,10 @@ class ScreenController(ttk.Frame):
                 lo, hi = offs[first], offs[k - 1] + 4
                 b = raw(scr + lo, hi - lo)
                 for o in range(lo, hi, 4) if b else ():
-                    at[o] = struct.unpack_from("<I", b, o - lo)[0]
+                    # a widget not built this time may leave its slot unset,
+                    # holding heap filler (0xBBBBBBBB) or anything else
+                    v = struct.unpack_from("<I", b, o - lo)[0]
+                    at[o] = v if SDRAM_LO <= v < SDRAM_HI else 0
                 first = k
         if want:
             return texts, out, want
