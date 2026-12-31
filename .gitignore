@@ -11,3 +11,7 @@ venv/
 # OS cruft
 Thumbs.db
 .DS_Store
+
+# PyInstaller output
+/build/
+/dist/
