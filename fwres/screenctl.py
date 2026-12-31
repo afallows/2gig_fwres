@@ -74,7 +74,10 @@ if _ROOT not in sys.path:
 from fwres import screens as S           # noqa: E402
 from fwres import progfields as PF       # noqa: E402
 from fwres import listfields as LF       # noqa: E402
+from fwres import devscreens as DS       # noqa: E402
 from fwres import penpress as PP         # noqa: E402
+from fwres import panelkeys as PK        # noqa: E402
+from fwres import bridgelink as BL       # noqa: E402
 from fwres import panellink              # noqa: E402
 try:
     from s2build.container import Image  # noqa: E402
@@ -174,6 +177,29 @@ FEATURE_GATES_BY_NAME = {
 #: {screen_id: ...} -- the numeric view for the LOADED image; empty until
 #: resolve_screen_tables() has run (ScreenController.__init__ does it).
 FEATURE_GATES = {}
+
+#: Buttons (offset in the screen object) the panel shows only in some states:
+#: not drawn, and not to be pressed, until the screen's plan has read which.
+UNSURE_BUTTONS = {
+    "ServicesScreen": (0xA0, 0xAC),         # failed Z-Wave devices, `energy`
+    "AddRemoveDevicesScreen": (0xC8,),      # `Remove Failed Devices`, GC2E
+    "AssociationsScreen": (0xA4, 0xA8, 0xAC, 0xB0),
+    "ZWaveBasicDeviceScreen": (0x9C, 0xA0),
+    "ZWaveAdvancedToolboxScreen": (0x9C, 0xA0, "shift"),
+}
+#: What to call buttons that carry a picture only: {screen: {id: label}}.
+BUTTON_LABELS = {
+    "ServicesScreen": {2: "failed Z-Wave devices"},
+    "ZWaveBasicDeviceScreen": {3: "value"},
+    "AssociationsScreen": {5: "remove associations", 6: "rename"},
+}
+#: Screens whose title bar is built after the constructor, where the design
+#: tree does not look: {screen: a screen with the same bar}.
+#: Screens whose title depends on where they were opened from: blank until the
+#: plan has read it, not the panel's status and not what the constructor holds.
+PLAN_TITLES = ("ZWaveUserDevicesScreen", "ZWaveUserDevicesChildrenScreen",
+               "AddRemoveDevicesScreen")
+LATE_TITLES = {"ZWaveUserDevicesChildrenScreen": "ZWaveUserDevicesScreen"}
 
 # --------------------------------------------------------------------------
 # Constructor-tail visibility gates -- the PHANTOM CONTROL class.
@@ -377,7 +403,10 @@ FEATURE_GATES = {}
 #: predicate leaves the control alone, the same rule the feature gates use.
 #: Authored by class name; RUNTIME_HIDES is the resolved numeric view.
 RUNTIME_HIDES_BY_NAME = {
-    "AddRemoveDevicesScreen": [(7, "ui_test_mode")],       # `added`
+    "AddRemoveDevicesScreen": [(7, "ui_test_mode"),        # `added`
+                               # the counter and `Specify Type of Device`
+                               # windows: hidden by the constructor, for good
+                               (9, "ctor_removed"), (17, "ctor_removed")],
     "ZWaveHomeScreen": [(0, "zwave_any_device"),           # `scenes`
                         (12, "zwave_rules")],              # `rules`
     "InstallerToolboxScreen": [
@@ -455,6 +484,8 @@ RUNTIME_HIDES_BY_BUILD = {
         "ToolboxScreen3": [(15, "ctor_removed")],          # `Go!Wifi`
         # 0x00380F1C, likewise.  GC2's widget 16 is the TitleControl.
         "InstallerToolboxScreen2": [(16, "ctor_removed")],  # `Go!Wifi`
+        # 0x003D631C: `device associations` is not on the GC2.1 board
+        "ZWaveToolboxScreen": [(9, "gocontrol_touch_calibrate")],
     },
 }
 
@@ -469,14 +500,11 @@ TOOLBOX_TEST_FEATURE_BYTE = 5
 #: PLACEHOLDERS is the resolved numeric view.
 PLACEHOLDERS_BY_NAME = {
     "CalibrationScreen": {7}, "CodeScreen": {29},
-    "DoorLockScreen": {13, 23}, "DoorLockActionScreen": {18, 23},
     "EnergyHistoryScreen": {9, 10, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26,
                             27, 76},
     "EventRuleScreen": {7}, "GarageDoorScreen": {9},
     "InstallerToolboxScreen": {1, 16}, "SecurityScreen": {10, 13, 16},
     "SensorsTestScreen": {20}, "ServicesScreen": {4},
-    "ThermostatScreen": {12, 15, 16, 20, 21, 29},
-    "ThermostatActionScreen": {10, 11, 16, 30, 31, 41},
 }
 PLACEHOLDERS = {}
 
@@ -540,11 +568,7 @@ ICON_SWAP = {}
 CONTROL_BINDS_BY_NAME = {
     "BrightnessVolumeScreen": {12: ("SliderControl", 0, 55, 0, 0),
                                13: ("SliderControl", 0, 128, 0, 0)},
-    "DoorLockScreen": {31: ("BatteryControl", None, None, 7, 6)},
-    "SwitchScreen": {27: ("ThinSliderControl", 0, 154, 0, 0),
-                     28: ("BatteryControl", None, None, 14, 6)},
     "SwitchActionScreen": {24: ("ThinSliderControl", 0, 154, 0, 0)},
-    "ThermostatScreen": {44: ("BatteryControl", None, None, 14, 6)},
 }
 CONTROL_BINDS = {}
 
@@ -1078,6 +1102,14 @@ PROG_EDIT_KEYS = frozenset(range(2, 11)) | {18, 19, 20, 25, 38, 39}
 #: less than 0x20: a 0x10 read is answered in a form with no address.
 PROBE_JOIN, PROBE_MIN, PROBE_MAX = 0x50, 0x20, 0x180
 PROBE_MISSES = 3
+#: Lists whose rows scroll when a name is too long for them.  Three such rows
+#: keep the panel's UI task so busy that its console stops (both firmwares have
+#: the code).  The panel does not scroll with its backlight off, so it is off
+#: while one of these is up.
+SCROLL_LISTS = frozenset(("ZWaveUserDevicesScreen", "ZWaveDevicesScreen"))
+DEAF_RETRY_MS = 10000       # panel not answering: one read this often...
+DEAF_TRIES = 12             # ...and this many of them (it can queue 64)
+DEAF_START = 9              # startup queries sent without a single reply
 
 #: Minimum gap between two commands to the panel, in seconds.  Panel
 #: protection, not tuning: faster traffic makes the UI task fall behind, and it
@@ -1733,6 +1765,8 @@ LIVE_TREE_ANY = frozenset()
 #: screens worth probing at all -- live strings, live counts, live rows.
 #: Recomputed from the resolved numeric tables by resolve_screen_tables().
 LIVE_PROBE_SCREENS = frozenset()
+#: The Z-Wave lock, switch and thermostat screens (devscreens.py).
+LIVE_DEVICES = frozenset()
 
 #: the two halves of every toggle bitmap pair in the image
 CHECKBOX_OFF, CHECKBOX_ON = 8282, 8283
@@ -2324,6 +2358,7 @@ def resolve_screen_tables(name_to_id, tag=None):
     tables in mcpsvc treat an unresolvable name as an error.
     """
     global TABLES_RESOLVED_FOR, LIVE_TREE_ANY, LIVE_PROBE_SCREENS
+    global LIVE_DEVICES
     global FIXED_FIELD_SCREENS, PANEL_GROUP_NONE, LIVE_VIS_SCREENS
     dropped = {}
 
@@ -2403,7 +2438,10 @@ def resolve_screen_tables(name_to_id, tag=None):
     _pair_keyed(HISTORY_FILTER_BINDS, HISTORY_FILTER_BITS_BY_NAME,
                 "HISTORY_FILTER_BINDS")
     _keyed(LIVE_LISTS, LIVE_LISTS_BY_NAME, "LIVE_LISTS")
-    LIVE_TREE_ANY = _nameset(LIVE_TREE_ANY_BY_NAME, "LIVE_TREE_ANY")
+    LIVE_DEVICES = frozenset(i for n, i in name_to_id.items()
+                             if n in DS.SCREENS)
+    LIVE_TREE_ANY = (_nameset(LIVE_TREE_ANY_BY_NAME, "LIVE_TREE_ANY")
+                     | LIVE_DEVICES)
     FIXED_FIELD_SCREENS = _nameset(FIXED_FIELD_SCREENS_BY_NAME,
                                    "FIXED_FIELD_SCREENS")
     LIVE_VIS_SCREENS = _nameset(LIVE_VIS_BY_NAME, "LIVE_VIS_SCREENS")
@@ -3190,6 +3228,29 @@ def _overflows(fnt, text, width):
         return False
 
 
+#: narrowest the information column beside the panel may get, in pixels
+SIDE_MIN = 236
+
+#: the last bridge address that worked.  The address only, never the password.
+BRIDGE_FILE = os.path.join(os.path.expanduser("~"), ".fwres_bridge")
+
+
+def _load_bridge_address():
+    try:
+        with open(BRIDGE_FILE, encoding="utf-8") as fh:
+            return fh.readline().strip()[:200]
+    except (OSError, ValueError):
+        return ""
+
+
+def _save_bridge_address(text):
+    try:
+        with open(BRIDGE_FILE, "w", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+    except OSError:
+        pass
+
+
 class ScreenController(ttk.Frame):
     def __init__(self, master, app=None, firmware=None, scale=2):
         super().__init__(master)
@@ -3220,7 +3281,9 @@ class ScreenController(ttk.Frame):
             raw = open(self.fw_path, "rb").read()
             self.img = Image(raw) if Image else raw
         fw = S.analyze(self.img)
+        DS.add_titles(fw)
         self.by_id = {s["screen_id"]: s for s in fw.screens if s.get("screen_id")}
+        self._add_late_titles()
         self.name_by_id = {k: v.get("name") for k, v in self.by_id.items()}
         #: {class name: id} for THIS image -- what the name-keyed tables
         #: resolve through.  Names are unique per image (verified on both the
@@ -3243,6 +3306,14 @@ class ScreenController(ttk.Frame):
         self._pen_mem = {}
         self._pen_map = None              # the panel's touch calibration
         self._pen_down = False
+        #: the home and emergency keys beside the glass: {name: event} or None
+        self._panel_keys = PP.find_keys(bytes(fw.data))
+        self._key_down = None             # the one being held
+        # IP link (bridgelink.py)
+        self._dialing = None              # the login under way
+        self._finishing = None            # thread closing the last IP link
+        self._last_up = None              # touch/key event last given to it
+        self._owed = []                   # releases a lost link never delivered
         geo = S.screen_geometry(self.img)
         self.lcd_w, self.lcd_h = int(geo.get("width", 480)), int(geo.get("height", 272))
 
@@ -3324,6 +3395,7 @@ class ScreenController(ttk.Frame):
         self._probe_rd = None             # (address, length) being read
         self._probe_cmd = None
         self._probe_timer = None          # reply timeout, or the next probe
+        self._sent_words = set()
         self._probe_misses = 0
         self._probe_start = 0.0
         self._last_touch = 0.0
@@ -3331,6 +3403,9 @@ class ScreenController(ttk.Frame):
         self._plan_seen = {}              # texts that stay while a screen is up
         self._plan_zones = {}             # {zone: spoken name} read off rows
         self._plan_info = {}              # {screen: (first row, how many)}
+        self._plan_look = {}              # {screen: (shown, faces, dead)}
+        self._member_cache = {}
+        self._live_state = {}             # {screen: state} -- see _device_walk
         self._prog_parent = {}            # {address: sensor/fob/keypad index}
         self._id_misses = 0
         #: marquee specs contributed by the painters (rows are not widgets, so
@@ -3380,6 +3455,7 @@ class ScreenController(ttk.Frame):
         self._screen_known = False
 
         self._build_ui()
+        self.bind("<Destroy>", self._on_destroy)
         # HomeScreen as a placeholder until connected -- resolved by name, the
         # id differs between firmware builds (53 on GC2, 55 on the GC2E build)
         self._show_screen(SCREEN_ID_OF.get("HomeScreen")
@@ -3393,10 +3469,28 @@ class ScreenController(ttk.Frame):
     # -------------------------------------------------------------- UI
     def _build_ui(self):
         top = ttk.Frame(self); top.pack(side="top", fill="x", padx=6, pady=4)
-        ttk.Label(top, text="Port:").pack(side="left")
+        self.link_var = tk.StringVar(value="Serial")
+        link = ttk.Combobox(top, textvariable=self.link_var, width=6,
+                            state="readonly", values=("Serial", "IP"))
+        link.pack(side="left", padx=(0, 8))
+        link.bind("<<ComboboxSelected>>", lambda _e: self._show_link())
+        where = ttk.Frame(top); where.pack(side="left")
+        ser = self._serial_row = ttk.Frame(where)
+        # IP: the ESP32 bridge's telnet console (bridgelink.py)
+        net = self._ip_row = ttk.Frame(where)
+        ttk.Label(net, text="Bridge address:").pack(side="left")
+        self.host_var = tk.StringVar(value=_load_bridge_address())
+        ttk.Entry(net, textvariable=self.host_var, width=24).pack(side="left", padx=(2, 8))
+        ttk.Label(net, text="Password:").pack(side="left")
+        self.pass_var = tk.StringVar()
+        pw = ttk.Entry(net, textvariable=self.pass_var, width=14, show="\u2022")
+        pw.pack(side="left", padx=(2, 8))
+        pw.bind("<Return>", lambda _e: self.port or self.toggle_connect())
+        self._show_link()
+        ttk.Label(ser, text="Port:").pack(side="left")
         self.port_var = tk.StringVar()
         ports = [d for d, _desc in panellink.list_ports()]
-        self.port_cb = ttk.Combobox(top, textvariable=self.port_var, values=ports, width=10)
+        self.port_cb = ttk.Combobox(ser, textvariable=self.port_var, values=ports, width=10)
         if ports:
             self.port_var.set(ports[0])
         self.port_cb.pack(side="left", padx=(2, 8))
@@ -3404,10 +3498,10 @@ class ScreenController(ttk.Frame):
         # why that stays the default -- but it is selectable because a panel whose
         # console has been reconfigured, or a different UART on the board, is
         # otherwise unreachable without editing source.
-        ttk.Label(top, text="Baud:").pack(side="left")
+        ttk.Label(ser, text="Baud:").pack(side="left")
         self.baud_var = tk.StringVar(value=str(DEFAULT_BAUD))
         self.baud_cb = ttk.Combobox(
-            top, textvariable=self.baud_var, width=8, state="readonly",
+            ser, textvariable=self.baud_var, width=8, state="readonly",
             values=("9600", "19200", "38400", "57600",
                     "115200", "230400", "460800"))
         self.baud_cb.pack(side="left", padx=(2, 8))
@@ -3428,9 +3522,10 @@ class ScreenController(ttk.Frame):
         ttk.Checkbutton(top, text="live data", variable=self.live_var,
                         command=self._rerender).pack(side="left", padx=(8, 0))
 
-        # --- serial console (packed at the bottom first so it keeps its height) ---
+        # --- serial console (packed first so it keeps a few lines; it takes
+        # whatever height the panel picture leaves) ---
         console = ttk.LabelFrame(self, text="Serial console  ( > = sent to panel,  plain = received )")
-        console.pack(side="bottom", fill="both", padx=6, pady=(0, 6))
+        console.pack(side="bottom", fill="both", expand=True, padx=6, pady=(0, 6))
         cmdrow = ttk.Frame(console); cmdrow.pack(side="bottom", fill="x", padx=4, pady=4)
         ttk.Label(cmdrow, text="cmd:").pack(side="left")
         self.cmd_var = tk.StringVar()
@@ -3442,7 +3537,7 @@ class ScreenController(ttk.Frame):
         self.autoscroll = tk.BooleanVar(value=True)
         ttk.Checkbutton(cmdrow, text="autoscroll", variable=self.autoscroll).pack(side="left", padx=(6, 0))
         cf = ttk.Frame(console); cf.pack(side="top", fill="both", expand=True, padx=4, pady=(4, 0))
-        self.console = tk.Text(cf, height=10, width=100, wrap="none", state="disabled",
+        self.console = tk.Text(cf, height=3, width=100, wrap="none", state="disabled",
                                font=("Consolas", 9), bg="#101418", fg="#d0d0d0",
                                insertbackground="#d0d0d0")
         vsb = ttk.Scrollbar(cf, orient="vertical", command=self.console.yview)
@@ -3453,10 +3548,23 @@ class ScreenController(ttk.Frame):
         vsb.pack(side="right", fill="y")
 
         # --- middle: rendered screen + side panel ---
-        mid = ttk.Frame(self); mid.pack(side="top", fill="both", expand=True, padx=6, pady=4)
-        self.canvas = tk.Canvas(mid, width=self.lcd_w * self.scale, height=self.lcd_h * self.scale,
-                                bg="black", highlightthickness=1, highlightbackground="#444")
-        self.canvas.pack(side="left")
+        mid = ttk.Frame(self); mid.pack(side="top", fill="x", padx=6, pady=4)
+        # The panel's faceplate: the glass, and below it the two round keys.
+        # Mouse down presses and mouse up lets go, so holding one works as it
+        # does on the panel.  Greyed out when the firmware has no such events.
+        gw, gh = self.lcd_w * self.scale, self.lcd_h * self.scale
+        face = self.face = PK.PanelFace(
+            mid, gw, gh, S.to_png,
+            back=ttk.Style(self).lookup("TFrame", "background") or "#f0f0f0")
+        face.pack(side="left", anchor="n")
+        self.canvas = tk.Canvas(face, width=gw, height=gh, bg="black",
+                                highlightthickness=1, highlightbackground="#1b1b1d")
+        self.panel_keys = PK.PanelKeys(face, gw, S.to_png, self._panel_key,
+                                       enabled=bool(self._panel_keys))
+        face.place_parts(self.canvas, self.panel_keys)
+        # the speaker is only for looks: it goes first when space is short
+        mid.bind("<Configure>", lambda e: face.speaker(
+            e.width >= face.width_with(True) + SIDE_MIN))
         self.canvas.bind("<Button-1>", self._on_click)
         self.canvas.bind("<ButtonRelease-1>", self._on_release)
         self.canvas.bind("<Motion>", self._on_motion)
@@ -3466,19 +3574,19 @@ class ScreenController(ttk.Frame):
         ttk.Label(side, textvariable=self.status, font=("Segoe UI", 10, "bold")).pack(anchor="w")
         self.livestat = tk.StringVar(value="live: (no panel data)")
         ttk.Label(side, textvariable=self.livestat, foreground="#1a6b1a",
-                  justify="left", wraplength=340).pack(anchor="w", pady=(2, 0))
+                  justify="left", wraplength=SIDE_MIN - 20).pack(anchor="w", pady=(2, 0))
         self.phstat = tk.StringVar(value="")
         ttk.Label(side, textvariable=self.phstat, foreground="#a05000",
-                  justify="left", wraplength=340).pack(anchor="w")
-        row = ttk.Frame(side); row.pack(anchor="w", pady=4)
-        ttk.Label(row, text="Preview screen:").pack(side="left")
+                  justify="left", wraplength=SIDE_MIN - 20).pack(anchor="w")
+        row = ttk.Frame(side); row.pack(fill="x", pady=4)
+        ttk.Label(row, text="Preview screen:").pack(anchor="w")
         self.jump_var = tk.StringVar()
         names = ["%d %s" % (k, self.name_by_id[k]) for k in sorted(self.by_id)]
-        self.jump_cb = ttk.Combobox(row, textvariable=self.jump_var, values=names, width=28)
-        self.jump_cb.pack(side="left")
+        self.jump_cb = ttk.Combobox(row, textvariable=self.jump_var, values=names, width=24)
+        self.jump_cb.pack(fill="x")
         self.jump_cb.bind("<<ComboboxSelected>>", self._on_jump)
-        ttk.Label(side, text="Buttons on this screen (double-click to press):").pack(anchor="w", pady=(6, 0))
-        self.btn_list = tk.Listbox(side, height=14, width=44)
+        ttk.Label(side, text="Buttons on this screen\n(double-click to press):").pack(anchor="w", pady=(6, 0))
+        self.btn_list = tk.Listbox(side, height=8, width=26)
         self.btn_list.pack(anchor="w", fill="both", expand=True)
         self.btn_list.bind("<Double-Button-1>", self._on_list_press)
 
@@ -3513,8 +3621,106 @@ class ScreenController(ttk.Frame):
     def toggle_connect(self):
         if self.port:
             self._disconnect()
+        elif self._dialing:
+            self._dialing = None          # give up on it; see _dialed
+            self.connect_btn.configure(text="Connect")
+            self.status.set("disconnected")
+        elif self.link_var.get() == "IP":
+            self._connect_ip()
         else:
             self._connect()
+
+    def _show_link(self):
+        ip = self.link_var.get() == "IP"
+        (self._serial_row if ip else self._ip_row).pack_forget()
+        (self._ip_row if ip else self._serial_row).pack(side="left")
+
+    def _connect_ip(self):
+        """Log in to the bridge.  That can take seconds, so not on this thread."""
+        try:
+            host, port = BL.split_address(self.host_var.get())
+        except BL.BridgeError as e:
+            messagebox.showerror("Bridge", str(e)); return
+        password, old = self.pass_var.get(), self._finishing
+        if not password:
+            messagebox.showerror("Bridge", "Enter the bridge password first."); return
+        self._dialing = ticket = object()
+        self.connect_btn.configure(text="Cancel")
+        self.status.set("connecting to the bridge ...")
+        self._log("connecting to the bridge at %s, port %d" % (host, port))
+
+        def work():
+            try:
+                if old is not None:
+                    old.join(20.0)        # it takes one connection at a time
+                res = BL.BridgePort(host, port, password, timeout=RX_WAIT_S)
+            except Exception as e:
+                res = e
+            self.rx_q.put(("dialed", (ticket, res, "%s:%d" % (host, port))))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _dialed(self, ticket, res, where):
+        if ticket is not self._dialing:   # cancelled meanwhile
+            if isinstance(res, BL.BridgePort):
+                self._finishing = res.finish()
+            return
+        self._dialing = None
+        if isinstance(res, Exception):
+            self.connect_btn.configure(text="Connect")
+            self.status.set("disconnected")
+            self._log("bridge: %s" % " ".join(str(res).split()))
+            messagebox.showerror("Bridge", str(res)); return
+        _save_bridge_address(self.host_var.get().strip())
+        self.port = res
+        self._connected("%s through the bridge" % where)
+
+    @property
+    def _over_ip(self):
+        return isinstance(self.port, BL.BridgePort)
+
+    def _releases(self):
+        """Commands that let go of whatever is, or may be, held down."""
+        out = []
+        for k, e in (self._panel_keys or {}).items():
+            c = PP.key_command(e, False)
+            if k == self._key_down or c in self._tx_q or c == self._last_up:
+                out.append(c)
+        if self._pen:
+            c = PP.commands(self._pen, 0, 0)[1]
+            if self._pen_down or c in self._tx_q or c == self._last_up:
+                out.append(c)
+        if self._dimmed:
+            out.append("lcd_brightness 12")
+        return out
+
+    def _link_lost(self, why):
+        """The bridge or the network went away."""
+        self._owed = self._releases()     # sent first when we are back
+        self._log("connection lost: %s" % why)
+        self._drop("connection lost")
+
+    def _drop(self, status):
+        """Forget the IP link; the port itself is closed elsewhere."""
+        if self._deaf_timer is not None:
+            self.after_cancel(self._deaf_timer)
+        self._deaf_timer, self._deaf, self._unanswered = None, 0, 0
+        self._probe_cancel()
+        self._tx_q, self._cmd_q = [], []
+        if self._tx_timer is not None:
+            self.after_cancel(self._tx_timer)
+            self._tx_timer = None
+        self.reader_stop.set()
+        self.port = None
+        self._pen_down = self._pending_unlock = self._screen_known = False
+        self._key_down = self._last_up = None
+        self.connect_btn.configure(text="Connect")
+        self.status.set(status)
+
+    def _on_destroy(self, ev):
+        if ev.widget is self and self._over_ip:   # the window was closed
+            self.reader_stop.set()
+            self.port.finish(self._releases(), after=self.reader)
+            self.port = None
 
     #: read-only startup queries.  The console is a shared diagnostic UART and
     #: is not transactional, so they are drained one at a time (LIVE_DATA s8).
@@ -3544,15 +3750,25 @@ class ScreenController(ttk.Frame):
                 dev, baud=baud, timeout=RX_WAIT_S)
         except Exception as e:
             messagebox.showerror("Open failed", "%s: %s" % (dev, e)); self.port = None; return
-        self.reader_stop.clear()
+        self._connected("%s @ %d baud" % (dev, baud))
+
+    def _connected(self, what):
+        self.reader_stop = threading.Event()
         self.reader = threading.Thread(target=self._reader_loop, daemon=True)
         self.reader.start()
         self.connect_btn.configure(text="Disconnect")
-        self.status.set("connected: %s @ %d" % (dev, baud))
-        self._log("connected %s @ %d baud" % (dev, baud))
+        self.status.set("connected: %s" % what)
+        self._log("connected %s" % what)
+        self._deaf = self._unanswered = 0
+        self._dimmed = False
         self._live_text.clear()          # may be a different panel
+        self._live_state.clear()
         self._prog_parent.clear()
         self._probe_sid = None
+        self._last_up = None
+        owed, self._owed = self._owed, []
+        for c in owed:                    # a press the last link never finished
+            self._send(c)
         self._backlight()
         # auto-unlock: ask the panel for its serial + RTC date, then compute and
         # send the daily rolling code (see DEBUG_UNLOCK.md).  Only the DATE matters.
@@ -3562,17 +3778,24 @@ class ScreenController(ttk.Frame):
         self._log("auto-unlock: querying serial + date; then live UI state...")
         self._cmd_q = list(self.STARTUP_QUERIES)
         self._pen_down = False
+        self._key_down = None
         self._pen_read()
         # Whatever is on the canvas right now was a preview or a previous
         # session; it says nothing about the panel we just attached to.  Drop
         # it and say so until SCREEN_ID_QUERY (or a pushed SetScreen) answers.
         self._screen_known = False
         self._show_unknown("asking the panel which screen it is on ...")
-        self.after(6000, self._screen_query_retry)
+        self.after(15000 if self._over_ip else 6000, self._screen_query_retry)
 
     def _drain_cmd_q(self):
-        if self.port and self._cmd_q:
-            self._send(self._cmd_q.pop(0))
+        # one at a time, and never between a press and its release: a press
+        # must not wait behind these, nor be held longer because of them
+        if (self.port and self._cmd_q and not self._tx_q and not self._deaf
+                and not self._pen_down and not self._key_down):
+            if self._unanswered >= DEAF_START:
+                self._deaf_begin()
+            else:
+                self._send(self._cmd_q.pop(0))
         self.after(700, self._drain_cmd_q)
 
     def _screen_query_retry(self):
@@ -3622,19 +3845,38 @@ class ScreenController(ttk.Frame):
         # re-lock debug before dropping the link.  Anything still queued is
         # dropped, and the lock is written here and now: the port is about to
         # close, so it cannot wait its turn on a timer.
+        if self._over_ip:
+            # No lock: the bridge keeps the console unlocked for its own use.
+            port, held = self.port, self._releases()
+            self._drop("disconnected")
+            self._finishing = port.finish(held, after=self.reader)
+            self._log("disconnected; the bridge is back in monitor mode")
+            return
         self._probe_cancel()
-        lift = self._pen_down or any(q.startswith("os_event_put")
-                                     for q in self._tx_q)
+        up = PP.commands(self._pen, 0, 0)[1] if self._pen else None
+        lift = self._pen_down or up in self._tx_q
+        for k, e in (self._panel_keys or {}).items():
+            if PP.key_command(e, False) in self._tx_q:
+                self._key_down = k        # its release was still waiting
         self._tx_q = []
         if self._tx_timer is not None:
             self.after_cancel(self._tx_timer)
             self._tx_timer = None
         if self.port:
             try:
+                if self._key_down:        # nor a key held
+                    time.sleep(max(0.0, self._tx_wait()))
+                    self._tx_write(PP.key_command(
+                        self._panel_keys[self._key_down], False))
+                    self._key_down = None
                 if lift:                  # never leave a finger down
                     time.sleep(max(0.0, self._tx_wait()))
                     self._tx_write(PP.commands(self._pen, 0, 0)[1])
                     self._pen_down = False
+                if self._dimmed:
+                    self._dimmed = False
+                    time.sleep(max(0.0, self._tx_wait()))
+                    self._tx_write("lcd_brightness 12")
                 time.sleep(max(0.0, self._tx_wait()))
                 self._tx_write("lock 12345678")
                 time.sleep(0.15)          # let it flush out the port
@@ -3662,11 +3904,17 @@ class ScreenController(ttk.Frame):
         # and lost fresh ones on trim, so a timeout back to the idle screen
         # never reached the UI.
         buf = b""
-        while not self.reader_stop.is_set() and self.port:
+        port, stop = self.port, self.reader_stop
+        notes = getattr(port, "notes", None)
+        while not stop.is_set():
             try:
-                data = self.port.read(4096)
-            except Exception:
+                data = port.read(4096)
+            except Exception as e:
+                if notes is not None and not stop.is_set():
+                    self.rx_q.put(("lost", (port, str(e))))
                 break
+            while notes and not stop.is_set():
+                self.rx_q.put(("note", notes.popleft()))
             if not data:
                 time.sleep(0.005); continue
             buf += data.replace(b"\r", b"\n")
@@ -3695,6 +3943,8 @@ class ScreenController(ttk.Frame):
 
     def _tx_wait(self):
         """Seconds until the next command may be written (<= 0: now)."""
+        if self._over_ip:
+            return self.port.tx_wait()    # the bridge sets the pace
         return TX_GAP_S - (time.monotonic() - self._last_tx)
 
     def _tx_pump(self):
@@ -3720,17 +3970,39 @@ class ScreenController(ttk.Frame):
             # blanking the alert list on a lost query.
             self._trouble_dump = True
         self._last_tx = time.monotonic()
+        self._unanswered += 1
+        self._sent_words.add(text.split(" ")[0])
+        if self._over_ip and text.startswith("os_event_put "):
+            self._last_up = text          # may still be waiting in the bridge
+        elif self._over_ip:
+            self._last_up = None          # it was let through before this one
         try:
             self.port.write(text.encode("latin1") + CR)
         except Exception as e:
             self._console_append("write error: %s" % e, tag="sys")
 
     def _backlight(self):
-        self._send("lcd_brightness 12")
+        self._send("lcd_brightness %d" % (0 if self._dimmed else 12))
         self._last_backlight = time.time()
 
+    _dimmed = False                    # backlight off for a scrolling list
+
+    def _dim(self, sid):
+        """Backlight off on a SCROLL_LISTS screen, on again anywhere else.
+        It has to get there within 1.5 s, before the scrolling starts."""
+        dim = self.name_by_id.get(sid) in SCROLL_LISTS
+        if dim == self._dimmed or not self.port:
+            return
+        self._dimmed = dim
+        if dim:
+            self._log("panel backlight off while this list is open: scrolling "
+                      "its long names would stop the panel's console")
+        self._backlight()
+
     def _backlight_keepalive(self):
-        if self.port and (time.time() - self._last_backlight) > 20:
+        if (self.port and (time.time() - self._last_backlight) > 20
+                and not self._pen_down and not self._key_down
+                and not self._deaf):
             self._backlight()
         self.after(1000, self._backlight_keepalive)
 
@@ -3946,6 +4218,7 @@ class ScreenController(ttk.Frame):
                       "in this image -- staying unknown" % (SCREEN_ID_ADDR, sid))
             return
         self._screen_known = True
+        self._dim(sid)
         self._log("current screen: %d %s (read live from %08X)"
                   % (sid, self.name_by_id.get(sid, "?"), SCREEN_ID_ADDR))
         self._show_screen(sid, force=True)
@@ -3953,6 +4226,12 @@ class ScreenController(ttk.Frame):
 
     def _parse_live(self, line):
         dirty = False
+        said = line.strip()
+        if said and not re.match(r"(CH)?\[\d+:", said) and not said.startswith(
+                tuple(self._sent_words)):
+            self._unanswered = 0       # a reply, not chatter and not our echo
+            if self._deaf:
+                self._deaf_end()
         if self._pen and self._pen_map is None:
             self._pen_row(line)
         # --- the live screen id, read out of SDRAM at connect time ---------
@@ -4745,9 +5024,10 @@ class ScreenController(ttk.Frame):
                 # per-image fact unresolved (unrecognised image) -- nothing to
                 # read and nothing to request; the walk converges empty
                 return None
-            if any((a + k) not in mem for k in range(n)):
-                lo = a & ~0xF
-                want.append((lo, ((a + n - lo) + 0xF) & ~0xF))
+            gone = [k for k in range(n) if (a + k) not in mem]
+            if gone:                           # ask only for what is missing
+                lo = (a + gone[0]) & ~0xF
+                want.append((lo, ((a + gone[-1] + 1 - lo) + 0xF) & ~0xF))
                 return None
             return bytes(mem[a + k] for k in range(n))
 
@@ -4800,7 +5080,8 @@ class ScreenController(ttk.Frame):
             b = raw(obj + SCREEN_OBJ_ID, 2)
             if b is not None:
                 own = struct.unpack("<H", b)[0]
-                if own != sid:
+                name = self.name_by_id.get(sid)
+                if own != self.id_by_name.get(LF.BUILT_AS.get(name, name)):
                     self._log("screen identity: manager says %d but the object "
                               "at 0x%08X carries %d at +0x48" % (sid, obj, own))
             b = raw(obj + WIDGET_VTABLE_OFF, 4)
@@ -6210,13 +6491,17 @@ class ScreenController(ttk.Frame):
                         return n
 
                     env = LF.Env(tag, data, zone_name=zone, word=word.get)
+                    fw = S.analyze(self.img)
+                    env.string = lambda i: S.string_text(fw, i)
+                    env.vtables = WIDGET_VTABLE
             except Exception:
                 env = False
             self._plan_env_cache = env
         return self._plan_env_cache or None
 
     def _has_plan(self, sid):
-        return self.name_by_id.get(sid) in LF.PLANS and (
+        name = self.name_by_id.get(sid)
+        return (name in LF.PLANS or name in LF.WATCH) and (
             self._plan_env() is not None)
 
     def _plan_walk(self, sid, mem=None):
@@ -6234,14 +6519,37 @@ class ScreenController(ttk.Frame):
         idb = raw(scr + SCREEN_OBJ_ID, 2) if scr else None
         if idb is None:
             return {}, None, None, None, want
-        if struct.unpack("<H", idb)[0] != sid:
+        if self.name_by_id.get(struct.unpack("<H", idb)[0]) != (
+                LF.BUILT_AS.get(name, name)):
             return {}, None, None, None, []
+        if name in LF.WATCH:
+            old = self._object_state[1] if self._object_state[0] == sid else None
+            st, done = LF.object_walk(name, scr, env.tag, WIDGET_VTABLE, raw,
+                                      again=old is not None and self._quick)
+            if old is not None and not done:
+                st.keep(old)
+            self._object_state = (sid, st)
+        if name not in LF.PLANS:
+            rows = None
+            if st.rows is not None:
+                at = {tuple(w["rect"][:2]): i for i, w in enumerate(
+                    self._run_control(LF.ROW_ARRAYS[name][1], 0, 0) or [])
+                    if w.get("rect") and w.get("kind") in (
+                        self.TEXT_CLASSES + ("PegIcon",))}
+                rows = [tuple((at[d], v) for d, v in sorted(r.items())
+                              if d in at) for r in st.rows]
+            return self._plan_texts(sid, st.text), rows, st.offset, None, want
         self._plan_asked = []
+        env.partial = None
         res = LF.run(LF.PLANS[name](scr, env), raw)
         if res is None:
             return None
         if res is LF.PENDING:
-            return {}, None, None, None, want
+            if env.partial is None:
+                return {}, None, None, None, want
+            res = env.partial
+        if res.own:
+            return self._plan_own(sid, name, res) + (want,)
         asked, text, seen = self._plan_asked, dict(res.text), self._plan_seen
         array = LF.ROW_ARRAYS.get(name)
         vts = WIDGET_VTABLE
@@ -6327,6 +6635,117 @@ class ScreenController(ttk.Frame):
                                 "CodeScreen", "NewCodeKeypadScreen"):
                             seen[o] = t        # a title, not something typed
         return self._plan_texts(sid, text), out_rows, off, res.count, want
+
+    def _add_late_titles(self):
+        """Give the LATE_TITLES screens the title bar of their neighbour."""
+        named = {s.get("name"): s for s in self.by_id.values()}
+        for name, like in LATE_TITLES.items():
+            s, t = named.get(name), named.get(like)
+            if not s or not t or any(w.get("kind") == "TitleControl"
+                                     for w in s["widgets"]):
+                continue
+            ws = s["widgets"]
+            i = next((i for i, w in enumerate(t["widgets"])
+                      if w.get("kind") == "TitleControl"), None)
+            if i is None:
+                continue
+            old = [i] + [k for k in t["widgets"][i].get("children") or ()]
+            new = {o: len(ws) + n for n, o in enumerate(old)}
+            for o in old:
+                w = copy.deepcopy(t["widgets"][o])
+                w.update(index=new[o], parent=new.get(w.get("parent"), -1),
+                         strings=[], children=[
+                             new[k] for k in w.get("children") or ()
+                             if k in new])
+                w.pop("at", None)
+                ws.append(w)
+
+    def _plan_own(self, sid, name, res):
+        """``(texts, rows, offset, count)`` of a plan that reads everything
+        itself, and note which buttons are there and what they look like.
+
+        A row is the usual ((child, text), ...), plus ("look", pairs) for what
+        else the panel changed on it.  A text not read yet is "": the row
+        control's own text is a placeholder, not something the panel shows."""
+        look = (tuple(sorted(res.shown.items(), key=str)),
+                tuple(sorted(res.faces.items())),
+                tuple(sorted(res.dead, key=str)))
+        if any(look):
+            self._plan_look[sid] = look
+        rows = None
+        if res.rows is not None:
+            _m, _c, x, y0, pitch = LF.ROW_ARRAYS[name]
+            rows = []
+            for k, lk in enumerate(res.look[:res.rows]):
+                row = [("look", tuple(sorted(
+                    (a, tuple(sorted(b.items())) if isinstance(b, dict) else b)
+                    for a, b in lk.items())))]
+                for (dx, dy, _x2, _y2), i in self._control_row_slots(
+                        lk["control"]).items():
+                    o = (x + dx, y0 + pitch * k + dy)
+                    if o in res.text:
+                        row.append((i, res.text[o] or ""))
+                rows.append(tuple(row))
+        return self._plan_texts(sid, res.text), rows, res.offset, res.count
+
+    def _plan_look_apply(self, sid, ws):
+        """Give the buttons a plan spoke for the face they have on the glass.
+        Returns the widgets that are not on it."""
+        hide = set()
+        name = self.name_by_id.get(sid)
+        look = self._plan_look.get(sid)
+        if not look:
+            at = self._member_index(sid) if name in UNSURE_BUTTONS else {}
+            for m in UNSURE_BUTTONS.get(name, ()):
+                if m in at:
+                    hide |= self._subtree(ws, at[m])
+            return hide
+        at = self._member_index(sid)
+        for m, on in look[0]:
+            if m in at and not on:
+                hide |= self._subtree(ws, at[m])
+        for m, face in look[1]:
+            if m in at:
+                self._set_face(ws[at[m]], face)
+        for m in look[2]:
+            if m in at:
+                ws[at[m]]["dead"] = True
+        return hide
+
+    def _set_face(self, w, ui_id):
+        """Draw button or icon `w` with the panel's own bitmap `ui_id`."""
+        rid = S.bitmap_resource_id(self._fw_analysis(), ui_id)
+        if rid and w.get("bitmaps") and w["bitmaps"][0] != rid:
+            w["bitmaps"] = [rid] + list(w["bitmaps"][1:])
+            w["bitmap_names"] = []             # force a re-lookup by id
+
+    def _member_index(self, sid):
+        """{offset in the screen object: widget index}, from the constructor:
+        the `str r0,[r4,#offset]` that follows the call that built the widget.
+        "shift" is 1.19.4's `shift controller`, which it does not keep."""
+        got = self._member_cache.get(sid)
+        if got is None:
+            got = {}
+            d = S.analyze(self.img).data
+            ws = self.by_id[sid]["widgets"]
+            own = [(w["at"], i) for i, w in enumerate(ws) if w.get("at")
+                   and "string lookup" not in str(w.get("kind"))
+                   and (ws[w["parent"]].get("kind") != "TitleControl"
+                        if (w.get("parent") or 0) > 0 else True)]
+            own.sort()
+            for (at, i), nxt in zip(own, own[1:] + [(1 << 32, None)]):
+                for a in range(at + 4, min(at + 0x44, nxt[0]), 4):
+                    v = S.u32(d, a)
+                    if v & 0xFFFF0000 == 0xE5840000 and v & 0xFFF >= 0x9C:
+                        got.setdefault(v & 0xFFF, i)
+                        break
+            if self.name_by_id.get(sid) == "ZWaveAdvancedToolboxScreen":
+                got["shift"] = next((i for i, w in enumerate(ws)
+                                     if w.get("widget_id") == 7), None)
+                if got["shift"] is None:
+                    del got["shift"]
+            self._member_cache[sid] = got
+        return got
 
     def _code_panel_walk(self, scr, raw, ptr, want):
         """What CodeScreen has up beside its keypad: the alerts box with its
@@ -6420,10 +6839,254 @@ class ScreenController(ttk.Frame):
 
     _plan_env_cache = None
     _plan_asked = ()
+    _object_state = (None, None)       # (screen, listfields.ObjectState)
+
+    def _watched(self, sid):
+        """The ObjectState of `sid` when that is what its picture is made of."""
+        if self.name_by_id.get(sid) not in LF.WATCH or not self._has_plan(sid):
+            return None
+        at, st = self._object_state
+        return st if at == sid else LF.ObjectState()
+
+    def _state_key(self, sid):
+        st = self._watched(sid)
+        return st and (tuple(sorted(st.shown.items())),
+                       tuple(sorted(st.face.items())))
+
+    def _apply_object_state(self, sid, ws, hide):
+        """Show, hide and re-face widgets the way the panel has them now, and
+        leave a text empty that belongs to the panel but is not read yet.
+        Returns the new hide set."""
+        st = self._watched(sid)
+        if st is None:
+            return hide
+        kinds = {v: k for k, v in LF._KIND.items()}
+        seen, where = {}, {}
+        for i, w in enumerate(self.by_id[sid]["widgets"]):
+            k, r = kinds.get(w.get("kind")), ws[i].get("rect")
+            if k and r:
+                n = seen[k, r[0], r[1]] = seen.get((k, r[0], r[1]), -1) + 1
+                where[k, r[0], r[1], n] = i
+        if self.port and sid == self.cur_sid:
+            # not known yet whether it is there: not drawn, not to be pressed
+            for _off, k, x, y in LF.watch_for(self.name_by_id[sid],
+                                              self._plan_env().tag):
+                if (k, x, y, 0) in where and (k, x, y, 0) not in st.shown:
+                    hide = hide | self._subtree(ws, where[k, x, y, 0])
+        for key, on in st.shown.items():
+            if key in where:
+                part = self._subtree(ws, where[key])
+                hide = hide - part if on else hide | part
+        # a widget inside a hidden one is hidden too, whatever its own flag
+        for key, on in st.shown.items():
+            if not on and key in where:
+                hide |= self._subtree(ws, where[key])
+        for key, v in st.face.items():
+            w = ws[where[key]] if key in where else None
+            if w is None:
+                continue
+            if key[0] == "C":
+                rid = CHECKBOX_ON if v else CHECKBOX_OFF
+            elif key[0] == "I":
+                rid = S.bitmap_resource_id(S.analyze(self.img), v)
+            else:
+                if where[key] not in hide:
+                    self._append_dots(ws, where[key], v)
+                continue
+            if rid and w.get("bitmaps"):
+                w["bitmaps"] = [rid] + list(w["bitmaps"][1:])
+                w["bitmap_names"] = []
+        text = {o for _p, o, _k in LF.slots_for(
+            self.name_by_id[sid], self._plan_env().tag)
+            if o not in st.text and o[1] != 24 and o != (20, 10)}
+        for i, w in enumerate(ws[:len(self.by_id[sid]["widgets"])]):
+            if w.get("kind") in self.TEXT_CLASSES and w.get("rect") and (
+                    tuple(w["rect"][:2]) in text) and not (
+                    self.name_by_id[sid] in LF.PLANS
+                    and (sid, i) in self._live_text):      # its plan read it
+                self._set_text(w, "")
+        return hide
+
+    def _append_dots(self, ws, parent, level):
+        """The dimmer slider's twelve dots, 25 px apart: filled up to dot
+        number `level`, which also has the ring and its number."""
+        x0, y0 = ws[parent]["rect"][:2]
+        for k in range(12):
+            for proto in self._run_control("DotControl", 88 + 25 * k, y0) or []:
+                if proto.get("kind") == "PegPrompt":
+                    if k + 1 != level:
+                        continue
+                    proto = dict(proto, strings=[{"id": None,
+                                                  "text": str(level)}])
+                elif not proto.get("bitmaps") or (
+                        k + 1 > level and proto["bitmaps"][0] != 8314) or (
+                        k + 1 < level and proto["bitmaps"][0] == 8313):
+                    continue
+                w = copy.deepcopy(proto)
+                w.update(index=len(ws), parent=parent, children=[])
+                w["dot"] = k + 1
+                ws.append(w)
+
+    # ------------------------------------------ Z-Wave device screens (DS)
+    def _is_device(self, sid):
+        name = self.name_by_id.get(sid)       # the action editors: LF.WATCH
+        return name in DS.SCREENS and name not in LF.WATCH and (
+            self._plan_env() is not None)
+
+    def _device_map(self, sid):
+        """``(members in reading order, slider member, {title: prompts})``."""
+        cache = self.__dict__.setdefault("_device_maps", {})
+        if sid not in cache:
+            fw, s = self._fw_analysis(), self.by_id[sid]
+            ws, titles = s["widgets"], {}
+            members = DS.member_map(fw, s["ctor"], ws)
+            slider = DS.slider_member(fw, s["ctor"])
+            members.pop(slider, None)
+
+            def rank(item):
+                w = ws[item[1]]
+                plate = "texture" in str((w.get("bitmap_names") or [""])[0])
+                return (2 if w["kind"] in DS.TITLES or plate else
+                        1 if w["kind"] == "PegBitmapButton" else 0, item[0])
+
+            for ix in members.values():
+                if ws[ix]["kind"] in DS.TITLES:
+                    titles[ix] = [k for k in ws[ix].get("children") or []
+                                  if ws[k]["kind"] == "PegPrompt"]
+            cache[sid] = sorted(members.items(), key=rank), slider, titles
+        return cache[sid]
+
+    def _device_walk(self, sid, mem=None):
+        """Read a device screen through its own widget pointers: ``(texts,
+        state, want)``.  `state` holds what has been read so far:
+
+            {widget index: (visible, bitmap id or None)}
+            "slider": dots lit (0..12), or None when it is not shown
+            "rows":   [(control class, row, {child: (visible, bitmap, text)})]
+            "typed":  (widget index, digits typed so far)
+
+        Lock codes are only ever in "rows" and "typed", never in `texts`: the
+        MCP service writes `texts` to its log.
+        """
+        raw, ptr, want = self._mem_reader(self._mem if mem is None else mem)
+        texts, out = {}, {}
+        scr = ptr(SCREEN_OBJ_PTR)
+        idb = raw(scr + SCREEN_OBJ_ID, 2) if scr else None
+        if idb is None or struct.unpack("<H", idb)[0] != sid:
+            return texts, out, want
+        ws, fw = self.by_id[sid]["widgets"], self._fw_analysis()
+        members, slider, titles = self._device_map(sid)
+        users = self.name_by_id[sid] == "DoorLockUsersScreen"
+        # the pointers, all in one or two reads
+        offs = sorted([o for o, _i in members] + [slider] * (slider is not None)
+                      + ([0xAC, 0xCC] if users else []))
+        at, first = {}, 0
+        for k in range(1, len(offs) + 1):
+            if k == len(offs) or offs[k] - offs[k - 1] > 0x80:
+                lo, hi = offs[first], offs[k - 1] + 4
+                b = raw(scr + lo, hi - lo)
+                for o in range(lo, hi, 4) if b else ():
+                    at[o] = struct.unpack_from("<I", b, o - lo)[0]
+                first = k
+        if want:
+            return texts, out, want
+
+        def look(p, kind):
+            """(visible, bitmap id, text) of one widget; None: not read."""
+            b = raw(p + DS.STATE_OFF, DS.STATE_LEN)
+            if b is None:
+                return None
+            vt, vis, icon, tp, string_id = DS.state(b)
+            if vt != WIDGET_VTABLE.get(kind):
+                return None
+            rid = S.bitmap_resource_id(fw, icon) if kind == "PegIcon" else None
+            text = None
+            if kind in DS.TEXT_KINDS:
+                text = ("" if not tp else
+                        S.string_text(fw, string_id) if string_id else
+                        DS.flash_text(fw.data, tp) if tp < len(fw.data) else
+                        self._peg_text(raw, ptr, p))
+            return vis, rid, text
+
+        for off, ix in members:
+            p, kind = at[off], ws[ix]["kind"]
+            if not p:
+                out[ix] = (False, None)          # not built this time
+            elif kind in DS.TITLES:
+                for k, o in zip(titles[ix], DS.TITLES[kind]):
+                    q = ptr(p + o)
+                    got = look(q, "PegPrompt") if q else None
+                    if got and got[2] is not None:
+                        texts[k] = got[2]
+            else:
+                got = look(p, kind)
+                if got:
+                    out[ix] = got[:2]
+                    if got[2] is None:
+                        continue
+                    if kind == "PegEditField":
+                        out["typed"] = (ix, got[2])
+                    else:
+                        texts[ix] = got[2]
+        if slider is not None:
+            p = at[slider]
+            b = raw(p + 0x44, 4) if p else b"\0"
+            n = raw(p + DS.LEVEL_OFF, 4) if p else b"\0"
+            if b and n:
+                n = struct.unpack("<i", n)[0] if b[0] & 1 else None
+                if n is None or 0 <= n <= DS.DOTS:
+                    out["slider"] = n
+        if users:
+            rows = []
+            for cls, (base, _x) in DS.USER_ROWS.items():
+                kids = self._run_control(cls, 0, 0)
+                held = DS.member_map(fw, fw.classes[cls].ctors[0], kids)
+                for k in range(3):
+                    p, seen = at[base + 4 * k], {}
+                    if not p:
+                        continue
+                    b = raw(p + 0x9C, max(held) - 0x98) if held else None
+                    for o, i in sorted(held.items()) if b else ():
+                        q = struct.unpack_from("<I", b, o - 0x9C)[0]
+                        got = look(q, kids[i]["kind"]) if q else None
+                        if got:
+                            seen[i] = got
+                    rows.append((cls, k, seen))
+            out["rows"] = rows
+        return texts, out, want
+
+    def _device_adopt(self, sid, state):
+        """Keep what a walk has read.  A widget not read yet keeps what was
+        last read of it on this visit.  A new dict each time: the MCP service
+        walks on its own thread."""
+        self._live_state[sid] = {**(self._live_state.get(sid) or {}), **state}
+
+    def _device_waiting(self, sid):
+        """Is the panel about to redraw `sid` by itself (a radio answer)?"""
+        name = self.name_by_id.get(sid)
+        since = time.monotonic() - self._last_touch
+        if name in DS.DEVICE_SCREENS:
+            ws, st = self.by_id[sid]["widgets"], self._live_state.get(sid) or {}
+            sending = any(
+                isinstance(ix, int) and v[0] and any(
+                    str(t.get("text")).startswith("Sending")
+                    for t in ws[ix].get("strings") or [])
+                for ix, v in st.items())
+            return since < (60 if sending else 8)
+        if name in DS.WAITING_SCREENS and since < 60:
+            st = self._live_state.get(sid) or {}
+            return any(isinstance(ix, int) and not v[0] and
+                       self.by_id[sid]["widgets"][ix].get("widget_id") == 1002
+                       for ix, v in st.items())
+        return False
 
     def _live_probe_walk(self, sid, mem=None):
         """Everything one probe reads for `sid`:
         ``(texts, count, rows, offset, want)``."""
+        if self._is_device(sid):
+            texts, state, want = self._device_walk(sid, mem)
+            self._device_adopt(sid, state)
+            return texts, None, None, None, want
         plan = self._plan_walk(sid, mem) if mem is None else None
         if plan is not None:
             if plan[1] is not None or plan[3] is not None:
@@ -6540,10 +7203,15 @@ class ScreenController(ttk.Frame):
         if self.name_by_id.get(self.cur_sid) == "ArmingScreen" and (
                 self._has_plan(self.cur_sid)) and not self._dialog:
             self._probe_later(1000)            # the exit delay counts down
+        elif self.name_by_id.get(self.cur_sid) in LF.CHANGING and (
+                self._has_plan(self.cur_sid)) and not self._dialog:
+            self._probe_later(2000)            # progress, results
         elif self._is_fast(self.cur_sid) and not self._dialog and (
                 not self._settled()):
             # read too soon after a press to be sure it saw the new value
             self._probe_later(LIVE_TEXT_DELAY_MS)
+        elif not self._dialog and self._device_waiting(self.cur_sid):
+            self._probe_later(1000)
         return changed
 
     def _stage_walk(self, stage):
@@ -6571,12 +7239,19 @@ class ScreenController(ttk.Frame):
                     else self._probe_budget(self.cur_sid))
         return LIVE_ROWS_MAX_ROUNDS
 
+    _state_drawn = None                # the _state_key last published
+
     def _stage_publish(self, stage, res, want, more):
         """Adopt a stage's result.  `more`: it is still being read."""
         sid = self.cur_sid
         if stage == "text":
             texts = res[0]
-            keys_changed = False
+            # a device screen's walk has already kept its widget states
+            key = self._state_key(sid)
+            keys_changed = key != self._state_drawn or (
+                self._is_device(sid)
+                and self._render_cache[0] != self._render_key(sid))
+            self._state_drawn = key
             prog = self._prog_walk(sid)
             if prog is not None and prog[1] is not None:
                 keys_changed = self._live_vis_publish(sid, prog[1])
@@ -6591,11 +7266,16 @@ class ScreenController(ttk.Frame):
                             self._live_text.pop((sid, 40), None)
                 if prog is not None and 40 in texts:
                     self._live_text[(sid, 40)] = texts[40]
-                if sid in self._plan_info and res[2] is not None:
+                if sid in self._plan_info and res[2] is not None and (
+                        self._watched(sid) is None or any(res[2])):
+                    rows = res[2]
+                    if self._watched(sid) is None:     # else `keep` did it
+                        rows = self._rows_so_far(sid, rows, res[3])
                     changed = self._live_offset_publish(sid, res[3]) or changed
-                    changed = self._live_rows_publish(sid, res[2]) or changed
-                return changed
+                    changed = self._live_rows_publish(sid, rows) or changed
+                return self._look_changed(sid) or changed
             changed = self._live_text_publish(sid, texts)
+            changed = self._look_changed(sid) or changed
             changed = self._live_count_publish(sid, res[1]) or changed
             changed = self._live_offset_publish(sid, res[3]) or changed
             return (self._live_rows_publish(sid, res[2]) or changed
@@ -6651,11 +7331,35 @@ class ScreenController(ttk.Frame):
         if self._dialog:
             self._stages += ["dtext", "dbody"]
         elif not self._quick:
-            if sid in LIVE_PROBE_SCREENS or self._has_plan(sid):
+            if (sid in LIVE_PROBE_SCREENS or self._has_plan(sid)
+                    or self._is_device(sid)):
                 self._stages.append("text")
-            if sid in LIVE_VIS_SCREENS:
+            if sid in LIVE_VIS_SCREENS and not self._has_plan(sid):
                 self._stages.append("keys")
         return changed
+
+    def _look_changed(self, sid):
+        new = self._plan_look.get(sid)
+        old, self._look_drawn = self._look_drawn, (sid, new)
+        return new is not None and old != (sid, new)
+
+    _look_drawn = None
+
+    def _rows_so_far(self, sid, rows, off):
+        """Rows still being read, with the texts we have from the last read of
+        the same page standing in, so a refresh does not blank the list."""
+        old = self._live_rows.get(sid) or ()
+        if len(old) != len(rows) or self._live_offset.get(sid) != off:
+            return rows
+        out = []
+        for a, b in zip(rows, old):
+            was = dict(b)
+            now = dict(a)
+            if any(now[i] and was.get(i) and now[i] != was[i]
+                   for i in now if i != "look"):
+                return rows                    # another device there now
+            out.append(tuple((i, t or was.get(i, t)) for i, t in a))
+        return out
 
     @staticmethod
     def _probe_budget(sid):
@@ -6683,7 +7387,7 @@ class ScreenController(ttk.Frame):
             # five words in at most three rounds -- it needs no more, and a
             # roomy budget would only let a mis-derived address spin
             return LIVE_TEXT_MAX_ROUNDS
-        if sid in LIVE_VIS_SCREENS:
+        if sid in LIVE_VIS_SCREENS or sid in LIVE_DEVICES:
             # ~40 buttons + a label child each, some labels in a far SDRAM
             # region -- the roomiest walk (see LIVE_VIS_MAX_ROUNDS)
             return LIVE_VIS_MAX_ROUNDS
@@ -6742,7 +7446,7 @@ class ScreenController(ttk.Frame):
     def _is_fast(self, sid):
         """Can `sid` be refreshed from one or two reads of its own object?"""
         return sid in LIVE_VALUES or self._has_plan(sid) or (
-            sid is not None and sid == self.id_by_name.get(
+            self._is_device(sid)) or (sid is not None and sid == self.id_by_name.get(
                 "InstallerKeypadScreen") and self._prog_image() is not None)
 
     def _settled(self):
@@ -6784,11 +7488,16 @@ class ScreenController(ttk.Frame):
         if self._probe_timer is not None:
             self.after_cancel(self._probe_timer)
         # 16 bytes print as ~80 characters: ~2.6 ms a byte at 19200
-        self._probe_timer = self.after(1200 + 4 * n, self._probe_timeout)
+        self._probe_timer = self.after(
+            1200 + 4 * n + int(1000 * getattr(self.port, "slack", 0)),
+            self._probe_timeout)
         self._send(self._probe_cmd)
 
     def _probe_timeout(self):
         self._probe_timer = None
+        if self._over_ip and self._probe_cmd in self._tx_q:
+            self._probe_timer = self.after(1000, self._probe_timeout)
+            return                       # not even sent yet
         if self._probe_done(False):
             self._rerender()
 
@@ -6800,12 +7509,68 @@ class ScreenController(ttk.Frame):
         if self._probe_misses >= PROBE_MISSES:
             self._probe_cancel()
             self._log("live text: no usable reply for screen %s" % self.cur_sid)
+            self._deaf_begin()
             return False
+        if complete:
+            self._deaf_end()
         return self._live_text_step()
+
+    # ------------------------------------------------ a panel too busy to answer
+    # A list with several names too long for their row keeps the panel's UI task
+    # scrolling them, all the time, and the console task never gets a turn
+    # (`switches & controls`; both firmwares have the code).  What is sent then
+    # waits in the panel: a press would land on whatever screen comes next, and
+    # the 65th waiting command is a fatal error.  So: nothing more is sent, but
+    # for a read now and then to see whether it is back.
+    _deaf = 0                          # reads tried since it stopped answering
+    _deaf_timer = None
+    _unanswered = 0                    # commands since the last reply
+
+    def _deaf_begin(self):
+        if self._deaf or not self.port:
+            return
+        self._deaf = 1
+        self._log("the panel has stopped answering: it is probably busy "
+                  "scrolling long names on this screen.  Press HOME on the "
+                  "panel itself.  Until it answers, nothing is sent.")
+        self._deaf_wait()
+
+    def _deaf_wait(self):
+        self._deaf_timer = self.after(DEAF_RETRY_MS, self._deaf_retry)
+
+    def _deaf_retry(self):
+        self._deaf_timer = None
+        if not self._deaf or not self.port:
+            return
+        self._deaf += 1
+        if SCREEN_OBJ_PTR:
+            self._send("memory_dump %08X %X" % (SCREEN_OBJ_PTR, PROBE_MIN))
+        if self._deaf <= DEAF_TRIES:
+            self._deaf_wait()
+
+    def _deaf_end(self):
+        """It answered, or reported a new screen."""
+        if self._deaf_timer is not None:
+            self.after_cancel(self._deaf_timer)
+            self._deaf_timer = None
+        if not self._deaf:
+            return
+        self._deaf = self._probe_misses = 0
+        self._log("the panel answers again")
+        self._probe_later(LIVE_TEXT_DELAY_MS)
+
+    def _deaf_refuses(self, what):
+        if self._deaf:
+            self._log("%s was not sent: the panel is not answering, and would "
+                      "act on it later, on another screen.  Press HOME on the "
+                      "panel itself." % what)
+        return bool(self._deaf)
 
     def _probe_line(self, line):
         """Bank one reply row of the current read.  True: redraw."""
         row = self._mem_row(line)
+        if row and self._deaf:
+            self._deaf_end()
         if not row or self._probe_rd is None:
             return False
         a, n = self._probe_rd
@@ -7517,6 +8282,7 @@ class ScreenController(ttk.Frame):
                 k = copy.deepcopy(k)
                 k["parent"] = ix
                 k["children"] = []
+                k["own_handler"] = True
                 k["note"] = ("spliced from %s ctor re-run with a1=%d a2=%d"
                              % (cls_name, a1, a2))
                 swap = ICON_SWAP.get((sid, ix))
@@ -7562,7 +8328,9 @@ class ScreenController(ttk.Frame):
                              strings=[{"id": None, "text": t or ""}])
                     ws.append(w)
             return
-        spec = (LIVE_COLLECTIONS.get(sid) or LIVE_ROW_CONTROLS.get(sid)
+        watched = self._watched(sid) is not None
+        spec = (watched and self._plan_rows_spec(sid)
+                or LIVE_COLLECTIONS.get(sid) or LIVE_ROW_CONTROLS.get(sid)
                 or self._plan_rows_spec(sid))
         if not spec:
             return
@@ -7594,10 +8362,14 @@ class ScreenController(ttk.Frame):
                 for k, t in self._live_text.items())))
         for k, row in enumerate(rows[:per]):
             y = spec["y0"] + spec["pitch"] * k
+            texts = dict(row)
+            look = dict(texts.pop("look", ()))
+            cls = look.get("control", spec["control"])
             kids = self._run_control(cls, x0, y)
             if not kids:
                 return
-            texts = dict(row)
+            if look:
+                self._row_background(ws, cls, x0, y, look.get("back"))
             first = len(ws)
 
             def _remap(v):
@@ -7608,9 +8380,18 @@ class ScreenController(ttk.Frame):
                 w["index"] = first + i
                 w["parent"] = _remap(w.get("parent", -1))
                 w["children"] = [_remap(c) for c in (w.get("children") or [])]
+                w["own_handler"] = True
+                if w["kind"] == "PegBitmapButton":
+                    w["row"] = k + 1
                 t = texts.get(i)
-                if t:
+                if isinstance(t, int):
+                    rid = S.bitmap_resource_id(S.analyze(self.img), t)
+                    if rid:
+                        w["bitmaps"], w["bitmap_names"] = [rid], []
+                elif t:
                     w["strings"] = [{"id": None, "text": t}]
+                elif t is not None and look:
+                    w["strings"] = []          # not read (yet)
                 # A run-time row control's name/label sits in a PegTextBox, and
                 # `_justify` centres EVERY PegTextBox because its ctor ORs 0x80
                 # (centre) at run time -- which the ctor-replay cannot see.  But a
@@ -7625,7 +8406,12 @@ class ScreenController(ttk.Frame):
                     w["justify"] = "left"
                 w["note"] = ("row %d, from a %s ctor re-run at (%d, %d)"
                              % (k + 1, cls, x0, y))
+                if w["kind"] == "PegBitmapButton" and look:
+                    w["row"] = k + 1
+                w["box"] = bool(look) and w["kind"] == "PegPrompt"
                 ws.append(w)
+            if look:
+                self._row_look(ws, first, x0, y, look)
 
             # This row's decoded state selects whether its state icon is drawn.
             # The icon is identified STRUCTURALLY -- the lone PegIcon child of
@@ -7646,6 +8432,200 @@ class ScreenController(ttk.Frame):
                          if proto.get("kind") == "PegIcon"]
                 if len(icons) == 1:            # the lone state icon
                     self._blank(ws[first + icons[0]])
+
+    def _row_background(self, ws, cls, x, y, ui_id):
+        """The plate of a row that is not a button: its own background."""
+        if cls not in ("AddDeviceControl", "RemoveDeviceControl",
+                       "DeviceDiscoveredControl"):
+            return
+        rid = S.bitmap_resource_id(self._fw_analysis(), ui_id or 0xD4)
+        ws.append({"index": len(ws), "kind": "PegIcon", "parent": -1,
+                   "children": [], "strings": [], "bitmaps": [rid],
+                   "bitmap_names": [], "widget_id": None,
+                   "rect": [x, y, x + 376, y + 45],
+                   "note": "background of a %s" % cls})
+
+    def _row_look(self, ws, first, x, y, look):
+        """What the panel changed on a row after building it."""
+        hide = look.get("hide", ())
+        move, widen = dict(look.get("move", ())), dict(look.get("widen", ()))
+        for w in ws[first:]:
+            r = w.get("rect")
+            if not r:
+                continue
+            o = (r[0] - x, r[1] - y)
+            if o in hide:
+                self._blank(w)
+            elif w["kind"] == "PegIcon" and "icon" in look:
+                self._set_face(w, look["icon"])
+            elif w.get("row") and look.get("plate"):
+                self._set_face(w, look["plate"])
+            d = move.get(o, 0)
+            if d or o in widen:
+                w["rect"] = [r[0] + d, r[1], r[2] + d + widen.get(o, 0), r[3]]
+
+    def _device_apply(self, sid, live, ws):
+        """Put what `_device_walk` read into `ws`.  Returns ``(hide, shown)``:
+        widgets the panel hides, and widgets it is known to show.
+
+        Until a widget of the screen the panel is on has been read, a button
+        the panel may be hiding is not drawn (so it cannot be pressed), and the
+        constructor's filler values and state icons are taken off."""
+        name = self.name_by_id.get(sid)
+        env = self._plan_env()
+        if not self._is_device(sid):
+            return set(), set()
+        members, slider, _titles = self._device_map(sid)
+        own = {ix for _off, ix in members}
+        st = self._live_state.get(sid) or {}
+        unread = sid == self.cur_sid and self._link_up()
+        hide, shown = set(), set()
+        labels = DS.labels(name, env.tag)
+        for w in ws:
+            if w.get("kind") == "PegBitmapButton" and (
+                    w.get("widget_id") in labels):
+                w["label"] = labels[w["widget_id"]]
+        for _off, ix in members:
+            w = ws[ix]
+            if ix in st:
+                vis, rid = st[ix]
+                if not vis:
+                    hide |= self._subtree(ws, ix)
+                    continue
+                shown |= {ix} | (self._subtree(ws, ix) - own)
+                if rid and [rid] != list(w.get("bitmaps") or [])[:1]:
+                    w["bitmaps"], w["bitmap_names"] = [rid], []
+            elif unread or name in DS.DEVICE_SCREENS:
+                bmp = str((w.get("bitmap_names") or [""])[0])
+                if w["kind"] == "PegBitmapButton":
+                    if unread:
+                        hide |= self._subtree(ws, ix)
+                elif (w["kind"] == "PegIcon"
+                        and (unread or not bmp.startswith("checkbox"))
+                        and bmp.startswith(DS.STATE_ICONS)):
+                    hide |= self._subtree(ws, ix)
+                elif w["kind"] in DS.TEXT_KINDS and any(
+                        t.get("text") in DS.FILLER or
+                        str(t.get("text")).startswith("Sending")
+                        for t in w.get("strings") or []):
+                    self._set_text(w, "")
+        if "typed" in st:
+            self._set_text(ws[st["typed"][0]], st["typed"][1])
+        self._device_slider(st, slider, unread, ws, hide, shown)
+        self._device_battery(name, live, ws, hide)
+        self._device_rows(st, ws)
+        # the multi-channel switch leaves "on" under "100%"
+        keys = [i for i in own if i in shown - hide
+                and ws[i]["kind"] == "PegBitmapButton"]
+        for i in keys:
+            if any(k > i and all(abs(a - b) <= 1 for a, b in zip(
+                    ws[i]["rect"], ws[k]["rect"])) for k in keys):
+                hide |= self._subtree(ws, i)
+        return hide, shown - hide
+
+    def _append_control(self, ws, cls, x, y, parent=-1):
+        """Add a control the panel builds at run time; ``(index of its first
+        widget, how many)``."""
+        first, kids = len(ws), [k for k in self._run_control(cls, x, y) or []
+                                if k.get("rect")]
+        for i, proto in enumerate(kids):
+            w = copy.deepcopy(proto)
+            up = w.get("parent", -1)
+            w["index"] = first + i
+            w["parent"] = first + up if isinstance(up, int) and up >= 0 \
+                else parent
+            w["children"] = [first + c for c in w.get("children") or []
+                             if c < len(kids)]
+            w["at"] = None                     # not a doubled design widget
+            w["note"] = "from a %s ctor re-run at (%d, %d)" % (cls, x, y)
+            ws.append(w)
+        return first, len(kids)
+
+    def _device_slider(self, st, member, unread, ws, hide, shown):
+        """The dimmer slider.  The panel builds it only for a dimmer."""
+        if member is None:
+            return
+        level = st.get("slider")
+        at = next((i for i, w in enumerate(ws)
+                   if w.get("kind") == DS.SLIDER), None)
+        if level is None and ("slider" in st or unread):
+            if at is not None:
+                hide |= self._subtree(ws, at)
+            return
+        first, n = self._append_control(ws, DS.SLIDER, 0, DS.SLIDER_Y)
+        for w in ws[first:first + n]:
+            if w.get("kind") == "PegBitmapButton":
+                w["label"] = ("dimmer up" if w.get("widget_id") == 1
+                              else "dimmer down")
+        for k in range(1, DS.DOTS + 1):
+            first, n = self._append_control(
+                ws, "DotControl", DS.DOT_X + DS.DOT_PITCH * (k - 1),
+                DS.SLIDER_Y)
+            if n != 4:
+                continue
+            off = set()                        # 0 off, 1 halo, 2 lit, 3 number
+            if level is None or k > level:
+                off.add(first + 2)
+            if k != level:
+                off |= {first + 1, first + 3}
+            hide |= off
+            self._set_text(ws[first + 3], str(k))
+            shown |= {first + i for i in range(4)} - off
+
+    def _device_battery(self, name, live, ws, hide):
+        """The battery beside the word "battery", filled as the percentage
+        under that word says."""
+        word = next((i for i, w in enumerate(ws) if any(
+            t.get("text") == "battery" for t in w.get("strings") or [])), None)
+        box = ws[word].get("parent", -1) if word is not None else -1
+        if not isinstance(box, int) or box < 0 or not ws[box].get("rect"):
+            return
+        r = ws[box]["rect"]
+        x, y = r[0] + (7 if name.startswith("DoorLock") else 14), r[1] + 6
+        first, n = self._append_control(ws, "BatteryControl", x, y, box)
+        if n > 1:
+            hide.add(first + 1)                # "?": charge never reported
+        if n and box in hide:
+            hide.add(first)
+        text = next((t for k in ws[box].get("children") or [] if k != word
+                     for t in [self._live_text.get((live.get("screen_id"), k))]
+                     if t), "")
+        m = re.match(r"(\d+)", text)
+        low = S.string_text(self._fw_analysis(),
+                            DS.BATTERY_LOW[self._plan_env().tag])
+        level = int(m.group(1)) if m else 0 if low and text == low else None
+        if level is not None and level <= 100 and box not in hide:
+            live["battery"] = (x, y, level)
+
+    def _device_rows(self, st, ws):
+        """DoorLockUsersScreen's rows, each with its refresh or remove key."""
+        for cls, k, seen in st.get("rows") or ():
+            first, n = self._append_control(
+                ws, cls, DS.USER_ROWS[cls][1],
+                DS.USER_ROW_Y + DS.USER_ROW_PITCH * k)
+            if not n:
+                continue
+            ws[first]["label"] = DS.ROW_LABELS[cls] % (k + 1)
+            for i in range(n):
+                w, got = ws[first + i], seen.get(i)
+                if w["kind"] == "PegTextBox":
+                    self._set_text(w, (got or (0, 0, ""))[2] or "")
+                if got and not got[0]:
+                    self._blank(w)
+
+    def _paint_battery(self, buf, W, H, s):
+        """BatteryControl::Draw: the charge inside the battery outline."""
+        if not s.get("battery"):
+            return
+        x, y, level = s["battery"]
+        rgba, _how = S._color_rgba(self._fw_analysis(), DS.BATTERY_GREEN)
+        if level < 60:
+            rgba = DS.BATTERY_YELLOW if level >= 20 else DS.BATTERY_RED
+        level = max(level, 20)
+        if rgba:
+            for row in range(y + 9 + (100 - level) // 5, min(H, y + 28)):
+                a = 4 * (row * W + x + 4)
+                buf[a:a + 4 * 13] = bytes(rgba) * 13
 
     def _clamp_rects(self, ws):
         """Pull rects back inside the panel.
@@ -7674,6 +8654,11 @@ class ScreenController(ttk.Frame):
             live = copy.deepcopy(base)
             ws = live["widgets"]
             hide, filled = set(), set()
+
+            # 0'. a Z-Wave device screen: every widget's own state as read
+            #     off the panel.  First, while `ws` still has the screen's own
+            #     numbering; what it says is shown or hidden is final.
+            dev_hide, dev_shown = self._device_apply(sid, live, ws)
 
             # 0. widgets fwres emitted twice for one constructor call, and
             #    rects that fall off the panel.  Both are extraction faults
@@ -7724,6 +8709,9 @@ class ScreenController(ttk.Frame):
                     if vis.get(sig) is False:
                         hide |= self._subtree(ws, i)
 
+            # 1b''. buttons whose presence and face the screen's plan read
+            hide |= self._plan_look_apply(sid, ws)
+
             # 1c. row slots the screen only fills as far as its collection
             #     reaches (see LIVE_COUNTS).  Unknown count -> leave all three.
             n = self._live_count.get(sid)
@@ -7734,6 +8722,10 @@ class ScreenController(ttk.Frame):
 
             # 2. count badges: the whole parent subtree detaches at zero
             for grp in self._badge_groups(ws):
+                if self.name_by_id.get(sid) == "ServicesScreen":
+                    # counts failed Z-Wave devices; `services_plan` has it
+                    self._set_text(ws[grp["prompt"]], "")
+                    continue
                 n = self._badge_count(grp["role"])
                 if n is None:
                     continue                       # no live value: leave the template
@@ -7783,6 +8775,12 @@ class ScreenController(ttk.Frame):
             # 4d. radio-style selection grids (DisplayLit backlight timeout):
             #     swap the selected button's face to `button_selected`
             self._apply_selection(sid, ws)
+
+            hide = (hide - dev_shown) | dev_hide
+
+
+            # 5. a screen read through its own object: what that says wins
+            hide = self._apply_object_state(sid, ws, hide)
 
             for ix in sorted(hide):
                 self._blank(ws[ix])
@@ -7860,6 +8858,10 @@ class ScreenController(ttk.Frame):
                          self._pager_buttons(ws, (self.PAGER_UP,)))
                         | (set() if off + 3 < n else
                            self._pager_buttons(ws, (self.PAGER_DOWN,))))
+        name = self.name_by_id.get(sid)
+        if name in LF.ROW_ARRAYS and name in LF.OWN_PLANS and (
+                self._has_plan(sid)):
+            return self._pager_buttons(ws, self.PAGER_ICONS)   # not read yet
         if sid in LIVE_LISTS or sid in FIXED_FIELD_SCREENS:
             hide = self._pager_buttons(ws, (self.PAGER_UP,))
         else:
@@ -8284,7 +9286,17 @@ class ScreenController(ttk.Frame):
             return
         line1 = ws[kids[0]]
         line2 = ws[kids[1]] if len(kids) > 1 else None
+        if line2 is not None and ws[title].get("kind") == "TitleControl":
+            # TitleControl's constructor: SetColor(PCI_NTEXT, 0x56), grey
+            line2.setdefault("colors", {})
+            line2["colors"] = dict(line2["colors"] or {}, **{"2": 0x56})
         fdec = self._font_decoder()
+        if live.get("name") in PLAN_TITLES and self._has_plan(
+                live.get("screen_id")):
+            for w in (line1, line2):
+                if w is not None:
+                    self._set_text(w, "")
+            return
         # line 1: prefer the constructor's own string (52 screens have one);
         # only the 13 run-time-filled bars get the live status text.
         if not [s for s in (line1.get("strings") or []) if s.get("text")]:
@@ -9982,7 +10994,7 @@ class ScreenController(ttk.Frame):
         # because the screen underneath was already cached.
         dlg = getattr(self, "_dialog", None)
         return (sid, self._live_on(), self._env_page(),
-                None if not dlg else dlg[0],
+                None if not dlg else dlg[0], self._state_key(sid),
                 self._effective_alarm_state(), self._is_armed, self._armed_known,
                 self._ready_to_arm(),
                 self._alerts, self._alarms, self._messages, self._unread,
@@ -9991,10 +11003,11 @@ class ScreenController(ttk.Frame):
                 tuple(self._active_status_icons()),
                 self._pstat.get("radio_modem_type"),
                 tuple(sorted(self._live_text_for(sid))),
-                self._live_count.get(sid),
+                self._live_count.get(sid), self._plan_look.get(sid),
                 tuple(self._live_rows.get(sid) or ()),
                 # the scroll offset, so a scrolled list repaints its pager
                 self._live_offset.get(sid),
+                repr(self._live_state.get(sid)), self._link_up(),
                 # the user census, so screen 100 repaints when it lands
                 tuple(sorted(self._user_slots.items())),
                 tuple(sorted(self._cfg.items())),
@@ -10118,6 +11131,11 @@ class ScreenController(ttk.Frame):
             r = sp["rect"]
             head = (S._wrap_text(sp["font"], sp["text"], r[2] - r[0] + 1)
                     or [sp["text"]])[0]
+            if S._text_width(sp["font"], head) > r[2] - r[0] + 1:
+                # one long word: as much of it as fits, rather than nothing
+                while head and S._text_width(sp["font"], head) > (
+                        r[2] - r[0] + 1):
+                    head = head[:-1]
             self._set_text(w, head)
             w["style"] = (w.get("style") or 0) | 0x40
         return s
@@ -10278,6 +11296,10 @@ class ScreenController(ttk.Frame):
             except Exception:
                 pass
             try:
+                self._paint_battery(buf, di.width, di.height, s)
+            except Exception:
+                pass
+            try:
                 # the procedural title band (VersionScreen) -- chrome behind the
                 # status strip, so before the icons and after the field panel
                 self._paint_title_band(buf, di.width, di.height, sid)
@@ -10326,23 +11348,54 @@ class ScreenController(ttk.Frame):
         except Exception:
             pass
 
-    def _touch(self, wid, scr=None):
+    _finger_only = frozenset()         # the btn_rects `touch` cannot reach
+
+    def _touch(self, wid, scr=None, spot=None):
+        """Press button `wid`; `spot` = which of `btn_rects`, for the ones
+        that share an id."""
         # No backlight command here: `_backlight_keepalive` keeps the screen
         # awake, and sending one with every press doubled the traffic.
         # Target the dialog's own screen id when a modal is up (set by
         # `_show_screen` off the live dialog detection), else `touch 0` = the
         # base screen.  A caller can pass `scr` explicitly (the button list
         # carries the screen id it was built with).
-        at = next((((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)
-                   for r in self.btn_rects if r[4] == wid), None)
+        same = [i for i, r in enumerate(self.btn_rects) if r[4] == wid]
+        rows = not self._dialog and any(
+            self.btn_rects[i][5].startswith("row ") for i in same)
+        if spot is None and not self._dialog and (rows or (
+                len(same) > 1 and self._finger_only & set(same))):
+            self._log("not sent: button %d is also a row or slider button "
+                      "here -- click the one you mean" % wid)
+            return
+        if spot is None and same and (len(same) == 1 or self._dialog):
+            spot = same[0]
+        r = None if spot is None else self.btn_rects[spot]
+        at = r and ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)
         if at and self._finger_down(at[0] / self.scale, at[1] / self.scale, wid):
             self._finger_up()
+            return
+        if rows or (r and not self._dialog and spot in self._finger_only):
+            # `touch` goes by id alone: it could press a row nobody meant,
+            # and on `Remove Failed Devices` that starts removing a device.
+            # It cannot reach a check box or a slider button at all.
+            self._log("not sent: `touch` cannot press the row, slider button "
+                      "or check box meant (number %d), and a finger press is "
+                      "not possible (yet) -- press it on the panel itself"
+                      % wid)
             return
         if self._dialog and wid in PP.POPUP_ENDS:
             self._log("not sent: `touch` on this pop-up button hangs the panel"
                       + ("" if self._pen else
                          ", and this firmware has no finger-press support")
                       + " -- press it on the panel itself")
+            return
+        if len(same) > 1 and [i for i in same
+                              if i not in self._finger_only] != [spot]:
+            self._log("not sent: %d buttons on this screen have the number %d, "
+                      "and `touch` cannot say which -- click the one you mean, "
+                      "or press it on the panel itself" % (len(same), wid))
+            return
+        if self._deaf_refuses("the press"):
             return
         if scr is None:
             scr = getattr(self, "_touch_screen", 0) or 0
@@ -10355,8 +11408,18 @@ class ScreenController(ttk.Frame):
     def _finger_down(self, x, y, wid=None):
         """Put a finger on LCD point x, y.  False when that is not possible."""
         raw = self._pen_raw(x, y)
+        if self._deaf_refuses("the press"):
+            return True
         if raw is None or self._pen_down:
             return False
+        if (self._over_ip and wid is None
+                and self.name_by_id.get(self.cur_sid) == "EmergencyScreen"):
+            # Holding one of its alarm keys for 2 s raises a REAL alarm, and
+            # the bridge can take longer than that to pass on the release.
+            self._log("not pressed: over IP a tap here could be held long "
+                      "enough to raise a real alarm.  Use the panel itself, or "
+                      "a serial connection.")
+            return True
         self._probe_cancel()             # a press goes ahead of our reads
         self._last_touch = time.monotonic()
         self._prog_moving = wid not in PROG_EDIT_KEYS
@@ -10365,6 +11428,8 @@ class ScreenController(ttk.Frame):
         return True
 
     def _finger_up(self):
+        if not self._pen_down:
+            return                       # the press was refused
         self._pen_down = False
         self._send(PP.commands(self._pen, 0, 0)[1])
         self._after_press()
@@ -10372,8 +11437,12 @@ class ScreenController(ttk.Frame):
     def _after_press(self):
         # the press may have edited a run-time string or raised a pop-up; look
         # once it has landed
-        self._probe_later(LIVE_TEXT_DELAY_MS if self._is_fast(self.cur_sid)
-                          else LIVE_PRESS_DELAY_MS)
+        ms = (LIVE_TEXT_DELAY_MS if self._is_fast(self.cur_sid)
+              else LIVE_PRESS_DELAY_MS)
+        if self.name_by_id.get(self.cur_sid) in LF.OWN_PLANS:
+            # a list takes many reads: wait until one round is sure to do
+            ms = max(ms, int(1000 * LIVE_SETTLE_S) + 50)
+        self._probe_later(ms)
 
     def _arrive(self, sid):
         """The panel is showing `sid`: draw it, then read what is on it."""
@@ -10381,15 +11450,23 @@ class ScreenController(ttk.Frame):
                 self.name_by_id.get(sid):
             self._pen_read()                 # it may have been recalibrated
         self._probe_cancel()
+        self._dim(sid)
         self._probe_sid = None
         self._dialog = None
         self._prog_last = None
         self._plan_seen.clear()
+        self._plan_look.pop(sid, None)
         if self._plan_info.pop(sid, None):   # last visit's rows and page
             self._live_rows.pop(sid, None)
             self._live_offset.pop(sid, None)
         self._live_vis.pop(sid, None)        # keys differ from visit to visit
-        if sid in LIVE_VALUES:               # never show an old date
+        self._live_state.pop(sid, None)
+        self._object_state = (None, None)
+        if (sid in LIVE_VALUES or self._is_device(sid)
+                or self._watched(sid) is not None
+                or self.name_by_id.get(sid) in LF.OWN_PLANS):
+            # never show an old date or code, last visit's scene, or the
+            # title of another list
             self._live_text_publish(sid, {})
         self._show_screen(sid, force=True)
         self._probe_later(LIVE_TEXT_DELAY_MS)
@@ -10404,8 +11481,17 @@ class ScreenController(ttk.Frame):
                     # question for good and outranks any later reply to the
                     # startup read (which may have been answered before this).
                     self._screen_known = True
+                    self._deaf_end()
                     if val != self.cur_sid or self._dialog:
                         self._arrive(val)
+                elif kind == "dialed":
+                    self._dialed(*val)
+                elif kind == "lost":
+                    if val[0] is self.port:
+                        val[0].close()
+                        self._link_lost(val[1])
+                elif kind == "note":
+                    self._log("bridge: " + val)
                 elif kind == "rx":
                     self._console_append(val)
                     self._parse_live(val)
@@ -10481,6 +11567,7 @@ class ScreenController(ttk.Frame):
         self._clear_marquees()
         self.canvas.delete("all")
         self.btn_rects = []
+        self._finger_only = set()
         self.btn_list.delete(0, "end")
         if not s:
             self.canvas.create_text(10, 10, anchor="nw", fill="white",
@@ -10513,8 +11600,10 @@ class ScreenController(ttk.Frame):
                 if not r or r[2] <= r[0] or r[3] <= r[1]:
                     continue
                 x0, y0, x1, y1 = r[0] * sc, r[1] * sc, r[2] * sc, r[3] * sc
-                self.canvas.create_rectangle(x0, y0, x1, y1, outline="#00ff88",
-                                             width=1, tags=("btn", "btn%d" % wid))
+                self.canvas.create_rectangle(
+                    x0, y0, x1, y1, outline="#00ff88", width=1,
+                    tags=("btn", "btn%d" % wid,
+                          "spot%d" % len(self.btn_rects)))
                 self.canvas.create_text(x0 + 2, y0 + 1, anchor="nw",
                                         fill="#00ff88", font=("Segoe UI", 7),
                                         text=str(wid))
@@ -10537,7 +11626,7 @@ class ScreenController(ttk.Frame):
         # the panel hides are gone from `live`, so they get no hit target either.
         cand = []
         for w in live["widgets"]:
-            if w.get("kind") != "PegBitmapButton":
+            if w.get("kind") not in ("PegBitmapButton", "PegCheckBox"):
                 continue
             wid = w.get("widget_id")
             r = w.get("rect")
@@ -10547,23 +11636,31 @@ class ScreenController(ttk.Frame):
                 continue
             if r[2] <= 0 or r[3] <= 0 or r[0] >= self.lcd_w or r[1] >= self.lcd_h:
                 continue                               # off-screen
-            cand.append((wid, r, self._label_for(r, live["widgets"]) or ""))
+            if w.get("dead"):
+                continue                               # greyed out
+            cand.append((wid, r, w.get("label")
+                         or self._button_name(sid, w, live["widgets"]),
+                         bool(w.get("own_handler"))
+                         or w["kind"] == "PegCheckBox"))
 
         kept = []                                      # de-dup, topmost wins
-        for wid, r, lab in cand:
-            for i, (kwid, kr, klab) in enumerate(kept):
-                if self._iou(r, kr) > 0.55:
-                    kept[i] = (wid, r, lab)            # later widget is on top
+        for c in cand:
+            for i, k in enumerate(kept):
+                if self._iou(c[1], k[1]) > 0.55:
+                    kept[i] = c                        # later widget is on top
                     break
             else:
-                kept.append((wid, r, lab))
+                kept.append(c)
 
-        for wid, r, lab in kept:
+        for wid, r, lab, own in kept:
             x0, y0, x1, y1 = r[0] * sc, r[1] * sc, r[2] * sc, r[3] * sc
-            self.canvas.create_rectangle(x0, y0, x1, y1, outline="#00ff88", width=1,
-                                         tags=("btn", "btn%d" % wid))
+            self.canvas.create_rectangle(
+                x0, y0, x1, y1, outline="#00ff88", width=1,
+                tags=("btn", "btn%d" % wid, "spot%d" % len(self.btn_rects)))
             self.canvas.create_text(x0 + 2, y0 + 1, anchor="nw", fill="#00ff88",
                                     font=("Segoe UI", 7), text=str(wid))
+            if own:
+                self._finger_only.add(len(self.btn_rects))
             self.btn_rects.append((x0, y0, x1, y1, wid, lab))
             self.btn_list.insert("end", "touch 0 %-4s  %s" % (wid, lab))
 
@@ -10574,6 +11671,33 @@ class ScreenController(ttk.Frame):
             self._build_marquees(sid)
         except Exception:
             pass
+
+    #: what a button that carries only this picture is for
+    ICON_WORDS = {8222: "left", 8223: "right", 8224: "down", 8225: "up",
+                  8309: "brighter", 8311: "dimmer", 8377: "delete",
+                  8388: "rename"}
+
+    def _button_name(self, sid, w, ws):
+        """What the button list calls button `w`."""
+        named = BUTTON_LABELS.get(self.name_by_id.get(sid), {})
+        if w.get("widget_id") in named and not w.get("row"):
+            return named[w["widget_id"]]
+        kids = [ws[k] for k in w.get("children") or () if 0 <= k < len(ws)]
+        said = [k["strings"][0]["text"] for k in kids if k.get("strings")
+                and k["strings"][0].get("text")]
+        if w.get("row"):
+            return "row %d: %s" % (w["row"], next(
+                (t for t in said if not t.isdigit()), "?"))
+        if not said:
+            x0, y0, x1, y1 = w["rect"]
+            for k in kids or [      # a control's parts are not linked up
+                    k for k in ws if k.get("rect") and x0 <= k["rect"][0]
+                    and k["rect"][2] <= x1 and y0 <= k["rect"][1]
+                    and k["rect"][3] <= y1]:
+                word = self.ICON_WORDS.get((k.get("bitmaps") or [None])[0])
+                if word and k.get("kind") == "PegIcon":
+                    return word
+        return self._label_for(w["rect"], ws) or ""
 
     def _font_decoder(self):
         try:
@@ -10670,21 +11794,41 @@ class ScreenController(ttk.Frame):
 
     # -------------------------------------------------------------- input
     def _hit(self, x, y):
-        for (x0, y0, x1, y1, wid, lab) in self.btn_rects:
-            if x0 <= x <= x1 and y0 <= y <= y1:
-                return wid, lab
-        return None, None
+        i = self._spot(x, y)
+        return (None, None) if i is None else self.btn_rects[i][4:]
+
+    def _spot(self, x, y):
+        return next((i for i, r in enumerate(self.btn_rects)
+                     if r[0] <= x <= r[2] and r[1] <= y <= r[3]), None)
 
     def _on_click(self, ev):
         # A real finger press on that spot of the glass, held for as long as
         # the mouse button is; `touch` only when that is not available.
-        wid, lab = self._hit(ev.x, ev.y)
+        spot = self._spot(ev.x, ev.y)
+        wid = None if spot is None else self.btn_rects[spot][4]
         if wid is not None:
-            self._flash(wid)
+            self._flash(spot)
         if self._finger_down(ev.x / self.scale, ev.y / self.scale, wid):
             return
         if wid is not None and not self._pen_down:
-            self._touch(wid)
+            self._touch(wid, spot=spot)
+
+    def _panel_key(self, name, pressed):
+        """Press or let go of the panel's own home / emergency key."""
+        if not self._panel_keys or (self._key_down != name if not pressed
+                                    else self._key_down or self._pen_down):
+            return
+        if not self.port:
+            self._log("not connected -- the %s key was not sent" % name)
+            return
+        if pressed and self._deaf_refuses("the %s key" % name):
+            return
+        self._probe_cancel()             # a press goes ahead of our reads
+        self._last_touch = time.monotonic()
+        self._key_down = name if pressed else None
+        self._send(PP.key_command(self._panel_keys[name], pressed))
+        if not pressed:
+            self._after_press()
 
     def _on_release(self, ev):
         if self._pen_down:
@@ -10694,10 +11838,11 @@ class ScreenController(ttk.Frame):
         wid, _ = self._hit(ev.x, ev.y)
         self.canvas.configure(cursor="hand2" if wid is not None else "")
 
-    def _flash(self, wid):
+    def _flash(self, spot):
+        tag = "spot%d" % spot
         try:
-            self.canvas.itemconfigure("btn%d" % wid, outline="#ffff00", width=3)
-            self.after(180, lambda: self.canvas.itemconfigure("btn%d" % wid, outline="#00ff88", width=1))
+            self.canvas.itemconfigure(tag, outline="#ffff00", width=3)
+            self.after(180, lambda: self.canvas.itemconfigure(tag, outline="#00ff88", width=1))
         except Exception:
             pass
 
@@ -10709,7 +11854,8 @@ class ScreenController(ttk.Frame):
         m = re.search(r"touch (\d+) (\d+)", line)
         if m:
             scr, wid = int(m.group(1)), int(m.group(2))
-            self._flash(wid); self._touch(wid, scr)
+            if sel[0] < len(self.btn_rects):   # one line per button
+                self._flash(sel[0]); self._touch(wid, scr, sel[0])
 
     def _on_jump(self, ev):
         m = re.match(r"(\d+)", self.jump_var.get())

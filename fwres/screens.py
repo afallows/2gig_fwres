@@ -337,11 +337,15 @@ WIDGET_SIGS_SEED = {
     "PegIcon":         ("rect", "bitmap", "id", "style"),
     "PegTextBox":      ("rect", "string", "unk_a3", "style", "unk_a5"),
     "PegPrompt":       ("rect", "string", "id", "style"),
+    "PegCheckBox":     ("rect", "string", "id", "style"),
     # PegWindow(this, PegRect *r1, WORD style r2) -- read off the rect-taking
     # constructor at 0x0035BF44, which stashes r2 and later tests it with
     # `tst r5,#0x10` / `tst r5,#0x40000000` before folding it into mStatus.
     "PegWindow":       ("rect", "style"),
 }
+#: PegCheckBox::SetBitmap in its vtable (GC2E 0x328E88 fills member +0x130 + 4n).
+CHECKBOX_SETBITMAP_SLOT = 40
+
 #: Kept as a module-level name because the first pass exported it.
 WIDGET_SIGS = dict(WIDGET_SIGS_SEED)
 
@@ -573,9 +577,17 @@ class _Prop:
         alloc = None
         nobj = 0
         last_call = start
+        # Literal pools the code jumps over: constants, not instructions.
+        pool = {self._pc_literal(q, u32(d, q)) for q in range(start, end - 3, 4)}
         a = start
         while a + 4 <= end and len(calls) + len(vcalls) < MAX_CALLS_PER_FN:
+            if a in pool:
+                a += 4
+                continue
             w = u32(d, a)
+            if a in pool:
+                a += 4
+                continue
             cond = w >> 28
             rn, rd = (w >> 16) & 0xF, (w >> 12) & 0xF
             uncond = cond == 0xE
@@ -614,7 +626,8 @@ class _Prop:
                         subobj[nobj] = (R[0][1], key)
                 R[1] = R[2] = R[3] = R[12] = None
                 R[14] = a + 4
-                last_call = a
+                if tgt >= self.lo:           # a plain C query leaves a rect being
+                    last_call = a            # built on the stack as it was
                 a += 4
                 continue
 
@@ -674,6 +687,10 @@ class _Prop:
                     R[rd] = _lin_add(y, x)
                 elif _is_lin(x) and isinstance(y, int):
                     R[rd] = _lin_add(x, y)
+                elif self._sp_key(x, y, 1) is not None:
+                    # `mov r1,#0x400 ; add r1,r1,sp`: a rect beyond the 12-bit
+                    # range (ThermostatActionScreen on 1.19.4)
+                    R[rd] = ("sp", self._sp_key(x, y, 1))
                 else:
                     R[rd] = None
                 handled = True
@@ -2256,6 +2273,18 @@ def _apply_vcall(fw, ev, resolve, widgets, fonts, screen_colors):
     indirection into an already-expanded child control).
     """
     slot, obj, args = ev["slot"], ev["obj"], ev["args"]
+    if slot == CHECKBOX_SETBITMAP_SLOT and isinstance(args[2], int):
+        # PegCheckBox::SetBitmap(state, bitmap): 0 = checked, 1 = unchecked.
+        # Drawn unchecked, as built; `bitmaps` = [unchecked, checked].
+        i = resolve(obj)
+        rid = bitmap_resource_id(fw, args[2])
+        if (i is not None and 0 <= i < len(widgets) and rid is not None
+                and widgets[i]["kind"] == "PegCheckBox" and args[1] in (0, 1)):
+            if args[1]:
+                widgets[i]["bitmaps"].insert(0, rid)
+            else:
+                widgets[i]["bitmaps"].append(rid)
+            return
     if slot == fw.slot_texture and isinstance(args[1], int) and obj != 0:
         # PegWindow::SetBackgroundTexture on a *child* window.  PegWindow::Draw
         # (0x0035C714) tiles this bitmap into the window's client rect, which is
@@ -3169,6 +3198,7 @@ def compose(src, screen, decode_bitmap=None, background=None, draw_text=True,
                                    own_class=screen.get("name"))
     drawn += sum(1 for c in containers if c.get("texture"))
 
+    check_label_x = {}
     if dec is not None:
         for w in screen["widgets"]:
             if not (w["rect"] and w["bitmaps"]):
@@ -3182,8 +3212,29 @@ def compose(src, screen, decode_bitmap=None, background=None, draw_text=True,
                 skipped += 1
                 continue
             bw, bh, rgba = got
-            _blit_rgba(buf, W, H, w["rect"][0], w["rect"][1], bw, bh, rgba)
+            x, y = w["rect"][:2]
+            if w["kind"] == "PegCheckBox":
+                # PegCheckBox::Draw (GC2E 0x329CCC): the box 3 px in, centred
+                # vertically; its label starts 10 px after the box's width
+                y = (y + w["rect"][3]) // 2 - bh // 2
+                check_label_x[w["index"]] = x + bw + 10
+                x += 3
+            _blit_rgba(buf, W, H, x, y, bw, bh, rgba)
             drawn += 1
+
+    # PegPrompt::Draw (1.19.4 0x36E190) fills its rect with its normal colour
+    # unless style bit 30 is set, over whatever its parent drew; & 0x1F == 2
+    # adds a thin black edge.  Only for prompts the caller marked: the dark
+    # boxes round `node:` and `ID:` in a Z-Wave row.
+    for w in screen["widgets"]:
+        st = w.get("style")
+        if w.get("box") and w["rect"] and isinstance(st, int) and (
+                not st & _STYLE_NOFILL_BIT):
+            rgba, _src = _color_rgba(fw, _fill_index(fw, w)[0])
+            if rgba:
+                _fill_rect(buf, W, H, w["rect"], rgba)
+                if st & 0x1F == 2:
+                    _border(buf, W, H, w["rect"], _color_rgba(fw, 0x12)[0], 1)
 
     from collections import Counter
     widgets = screen["widgets"]
@@ -3239,8 +3290,12 @@ def compose(src, screen, decode_bitmap=None, background=None, draw_text=True,
                 just, jsrc = w["justify"], "explicit per-widget justify override"
             else:
                 just, jsrc = _justify(w["kind"], w.get("style"))
+            rect = w["rect"]
+            if w["index"] in check_label_x:
+                rect = [check_label_x[w["index"]]] + list(rect[1:])
+                just, jsrc = "left", "PegCheckBox::Draw"
             acc = [0, 0, 0, 0]
-            n = _draw_text(buf, W, H, fnt, " ".join(body), w["rect"], fg,
+            n = _draw_text(buf, W, H, fnt, " ".join(body), rect, fg,
                            justify=just, vjustify="center", under=acc)
             texts += n
             if acc[3]:
